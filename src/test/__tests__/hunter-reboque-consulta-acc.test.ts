@@ -24,10 +24,25 @@ describe("Hunter — Consulta Ativa ACC (STATUS#) para Diferenciar Atraso de Reb
     );
 
     assert.ok(
-      src.includes("/\\bACC\\s*:\\s*(ON|OFF|1|0)\\b/i") &&
+      src.includes("ACC|IGNICAO|IGNIÇÃO") &&
         src.includes("conn.ignicaoStatus = accLigado") &&
-        src.includes("ultimoPacoteAccEmTs"),
-      "Gateway deve atualizar conn.ignicaoStatus e veiculos.ignicao_status ao receber ACC: ON/OFF em 0x15/0x21",
+        src.includes("ultimoPacoteAccEmTs") &&
+        src.includes("inicioMovimentoSuspeitoTs") &&
+        src.includes("accConfirmado"),
+      "Gateway deve rastrear inicioMovimentoSuspeitoTs, enviar accConfirmado e atualizar ignicaoStatus na resposta 0x15/0x21",
+    );
+
+    const migPath = path.resolve(
+      __dirname,
+      "../../../supabase/migrations/20261128170000_hunter_blindagem_definitiva_guincho_acc_confirmado.sql",
+    );
+    const migSrc = fs.readFileSync(migPath, "utf-8");
+    assert.ok(
+      migSrc.includes("acc_confirmado BOOLEAN DEFAULT NULL") &&
+        migSrc.includes("v_qtd_acc_confirmado >= 1") &&
+        migSrc.includes("v_qtd_acc_nao_confirmado = 0") &&
+        migSrc.includes(">= 360.0"),
+      "Migration 20261128170000 deve diferenciar acc_confirmado=true (>=90s), false (bloqueio) e null (>=360s)",
     );
   });
 });

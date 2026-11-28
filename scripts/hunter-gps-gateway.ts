@@ -126,6 +126,7 @@ interface ConexaoRastreador {
   ultimoMileageConsultaTs?: number;
   ultimoStatusAccSolicitadoTs?: number;
   ultimoPacoteAccEmTs?: number;
+  inicioMovimentoSuspeitoTs?: number;
 }
 
 export const conexoesAtivas = new Map<net.Socket, ConexaoRastreador>();
@@ -1431,12 +1432,17 @@ export async function processarPacote(socket: net.Socket, buf: Buffer) {
     // e o byte de re-upload / memória em offset + 28 (0x01 = histórico da zona cega)
     const payloadLen = buf.length - 6 - offset;
     let flagUploadHistorico22 = false;
+    let pacoteTrouxeAccDireto = false;
     if (protocolo === 0x22 && payloadLen >= 27) {
+      pacoteTrouxeAccDireto = true;
       const accByte22 = buf.readUInt8(offset + 26);
       if (accByte22 === 0x00) {
         conn.ignicaoStatus = false;
+        conn.ultimoPacoteAccEmTs = Date.now();
       } else if ((accByte22 & 0x03) !== 0) {
         conn.ignicaoStatus = true;
+        conn.ultimoPacoteAccEmTs = Date.now();
+        conn.inicioMovimentoSuspeitoTs = undefined;
       }
       if (payloadLen >= 29 && buf.readUInt8(offset + 28) === 0x01) {
         flagUploadHistorico22 = true;
@@ -1456,30 +1462,42 @@ export async function processarPacote(socket: net.Socket, buf: Buffer) {
     // Se o status físico for desconhecido (undefined), infere pelo deslocamento (> 3 km/h).
     const ignicao = conn.ignicaoStatus !== undefined ? conn.ignicaoStatus : velocidade > 3;
 
-    // Consulta ativa de ACC (STATUS#) quando houver deslocamento > 10 km/h com ACC=OFF em cache:
-    // diferencia atraso de pacote 0x13/0x16 de um reboque real antes da janela de 90s.
+    // Consulta ativa de ACC (STATUS# / CHECK123456) quando houver deslocamento > 10 km/h com ACC=OFF em cache
+    // e cálculo de accConfirmado para impedir que pacotes 0x12 sem bit de ACC disparem falso alerta de reboque.
     const ehCobanDispositivo = conn.protocoloDispositivo === "coban" || PORTA_TCP === 7003;
-    if (
-      !pacoteHistoricoBuffer &&
-      !ehCobanDispositivo &&
-      velocidade > 10 &&
-      conn.ignicaoStatus === false &&
-      socket.writable
-    ) {
-      const agoraMs = Date.now();
-      if (
-        !conn.ultimoStatusAccSolicitadoTs ||
-        agoraMs - conn.ultimoStatusAccSolicitadoTs >= 30000
-      ) {
-        conn.ultimoStatusAccSolicitadoTs = agoraMs;
-        try {
-          socket.write(montarPacoteComandoGT06("STATUS#"));
-          console.log(
-            `🔍 [AUTO-CHECK ACC] Movimento (${velocidade} km/h) com ACC=OFF em ${conn.placa || imei}. Consultando STATUS# no rastreador...`,
-          );
-        } catch {
-          // ignora falha transitória de socket
+    let accConfirmado: boolean = pacoteTrouxeAccDireto || ignicao === true;
+
+    if (!pacoteHistoricoBuffer) {
+      if (ignicao === true || velocidade <= 3) {
+        conn.inicioMovimentoSuspeitoTs = undefined;
+      } else if (velocidade > 10 && conn.ignicaoStatus === false && !pacoteTrouxeAccDireto) {
+        const agoraMs = Date.now();
+        if (!conn.inicioMovimentoSuspeitoTs) {
+          conn.inicioMovimentoSuspeitoTs = agoraMs;
         }
+        if (
+          socket.writable &&
+          (!conn.ultimoStatusAccSolicitadoTs || agoraMs - conn.ultimoStatusAccSolicitadoTs >= 30000)
+        ) {
+          conn.ultimoStatusAccSolicitadoTs = agoraMs;
+          try {
+            if (conn.protocoloTransporte === "coban_ascii" && imei) {
+              socket.write(montarPacoteComandoCoban(imei, "CHECK123456"));
+            } else {
+              socket.write(montarPacoteComandoGT06("STATUS#"));
+            }
+            console.log(
+              `🔍 [AUTO-CHECK ACC] Movimento (${velocidade} km/h) com ACC=OFF em ${conn.placa || imei}. Consultando status real no rastreador...`,
+            );
+          } catch {
+            // ignora falha transitória de socket
+          }
+        }
+        accConfirmado = Boolean(
+          conn.ultimoPacoteAccEmTs &&
+          conn.inicioMovimentoSuspeitoTs &&
+          conn.ultimoPacoteAccEmTs >= conn.inicioMovimentoSuspeitoTs,
+        );
       }
     }
 
@@ -1538,6 +1556,7 @@ export async function processarPacote(socket: net.Socket, buf: Buffer) {
           dataHoraGps: dataGps.toISOString(),
           sinalGsm: conn.sinalGsm,
           gpsFixado,
+          accConfirmado,
         });
       }
     } else if (!conn.veiculoId) {
@@ -1611,13 +1630,18 @@ export async function processarPacote(socket: net.Socket, buf: Buffer) {
     console.log(`   [HEX]: ${buf.toString("hex")}`);
     console.log(`   [RESPOSTA ASCII]:\n${respostaAscii}`);
 
-    // Atualiza imediatamente o estado real de ACC quando o rastreador responder STATUS# (0x15 / 0x21)
     if (respostaAscii) {
-      const accMatch = respostaAscii.match(/\bACC\s*:\s*(ON|OFF|1|0)\b/i);
+      const accMatch = respostaAscii.match(
+        /\b(?:ACC|IGNICAO|IGNIÇÃO)\s*[:=]\s*(ON|OFF|LIGAD[OA]|DESLIGAD[OA]|1|0)\b/i,
+      );
       if (accMatch) {
-        const accLigado = accMatch[1].toUpperCase() === "ON" || accMatch[1] === "1";
+        const val = accMatch[1].toUpperCase();
+        const accLigado = val === "ON" || val === "1" || val.startsWith("LIGAD");
         conn.ignicaoStatus = accLigado;
         conn.ultimoPacoteAccEmTs = Date.now();
+        if (accLigado) {
+          conn.inicioMovimentoSuspeitoTs = undefined;
+        }
         if (conn.veiculoId) {
           void supabase
             .from("veiculos")
@@ -2840,6 +2864,7 @@ async function salvarPosicaoNoHunter(dados: {
   dataHoraGps: string;
   sinalGsm?: number | null;
   gpsFixado?: boolean;
+  accConfirmado?: boolean | null;
 }) {
   try {
     // 1. Invoca a RPC atômica registrar_posicao_gps_com_odometro
@@ -2860,6 +2885,7 @@ async function salvarPosicaoNoHunter(dados: {
         p_data_hora_gps: dados.dataHoraGps,
         p_sinal_gsm: dados.sinalGsm ?? null,
         p_gps_fixado: dados.gpsFixado ?? true,
+        p_acc_confirmado: dados.accConfirmado ?? null,
       },
     );
 
@@ -2872,9 +2898,13 @@ async function salvarPosicaoNoHunter(dados: {
 
     if (errRpc) {
       console.warn("RPC registrar_posicao_gps_com_odometro falhou no gateway:", errRpc.message);
-      // Tentativa de compatibilidade sem p_gps_fixado caso a RPC antiga ainda esteja ativa em cache
+      // Tentativa de compatibilidade sem p_gps_fixado/p_acc_confirmado caso a RPC antiga ainda esteja ativa em cache
       let rpcOk = false;
-      if (errRpc.code === "PGRST204" || errRpc.message?.includes("p_gps_fixado")) {
+      if (
+        errRpc.code === "PGRST204" ||
+        errRpc.message?.includes("p_gps_fixado") ||
+        errRpc.message?.includes("p_acc_confirmado")
+      ) {
         const { data: fallbackRpc, error: fallbackErr } = await supabase.rpc(
           "registrar_posicao_gps_com_odometro",
           {
@@ -2914,6 +2944,7 @@ async function salvarPosicaoNoHunter(dados: {
           data_hora_gps: dados.dataHoraGps,
           sinal_gsm: dados.sinalGsm ?? null,
           gps_fixado: dados.gpsFixado ?? true,
+          acc_confirmado: dados.accConfirmado ?? null,
         });
 
         await supabase
