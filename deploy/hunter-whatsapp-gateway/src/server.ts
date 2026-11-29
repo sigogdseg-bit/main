@@ -579,6 +579,23 @@ async function despacharWebhookAutoMonitoramento(payload: {
   return null;
 }
 
+function limparArquivosSessaoAuth(): void {
+  try {
+    if (!fs.existsSync(AUTH_DIR)) {
+      fs.mkdirSync(AUTH_DIR, { recursive: true });
+      return;
+    }
+    const preservados = new Set(["lid_mapping.json", "messages"]);
+    for (const entry of fs.readdirSync(AUTH_DIR)) {
+      if (preservados.has(entry)) continue;
+      const target = path.join(AUTH_DIR, entry);
+      fs.rmSync(target, { recursive: true, force: true });
+    }
+  } catch (err) {
+    console.warn("⚠️ [WHATSAPP GATEWAY] Erro ao limpar arquivos de sessão:", err);
+  }
+}
+
 async function initWhatsApp() {
   try {
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
@@ -825,12 +842,7 @@ async function initWhatsApp() {
         if (statusCode === DisconnectReason.loggedOut) {
           console.warn("🔒 [WHATSAPP GATEWAY] Desconectado pelo aparelho. Limpando sessão...");
           currentQR = null;
-          try {
-            fs.rmSync(AUTH_DIR, { recursive: true, force: true });
-            fs.mkdirSync(AUTH_DIR, { recursive: true });
-          } catch {
-            /* ignora erro ao limpar pasta de autenticação */
-          }
+          limparArquivosSessaoAuth();
           setTimeout(initWhatsApp, 3000);
         } else if (shouldReconnect) {
           reconnectAttempts++;
@@ -1349,12 +1361,7 @@ app.post("/api/disconnect", async (req: Request, res: Response): Promise<any> =>
     /* ignora erro ao fazer logout no WhatsApp */
   }
 
-  try {
-    fs.rmSync(AUTH_DIR, { recursive: true, force: true });
-    fs.mkdirSync(AUTH_DIR, { recursive: true });
-  } catch {
-    /* ignora erro ao limpar credenciais */
-  }
+  limparArquivosSessaoAuth();
 
   isConnected = false;
   connectedNumber = null;
