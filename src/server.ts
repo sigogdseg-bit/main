@@ -25,7 +25,7 @@ const CSP_DIRECTIVES = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
-  `connect-src 'self' ${SUPABASE_ORIGIN ? `${SUPABASE_ORIGIN} wss://${SUPABASE_HOST}` : ""} https://*.supabase.co https://*.cloudflareinsights.com https://cloudflareinsights.com https://*.openstreetmap.org https://photon.komoot.io https://*.project-osrm.org https://router.project-osrm.org https://routing.openstreetmap.de https://*.arcgisonline.com https://*.maptiler.com https://api.mapbox.com https://*.mapbox.com https://gd.oficial.tec.br https://*.z-api.io https://*.evolution-api.com https://gps.oficial.tec.br https://gps.oficial.tec.br:* https://trigger.macrodroid.com https://*.macrodroid.com`,
+  `connect-src 'self' ${SUPABASE_ORIGIN ? `${SUPABASE_ORIGIN} wss://${SUPABASE_HOST}` : ""} https://*.supabase.co https://*.cloudflareinsights.com https://cloudflareinsights.com https://*.openstreetmap.org https://photon.komoot.io https://*.project-osrm.org https://router.project-osrm.org https://routing.openstreetmap.de https://*.arcgisonline.com https://*.maptiler.com https://api.mapbox.com https://*.mapbox.com https://gd.oficial.tec.br https://*.z-api.io https://*.evolution-api.com https://gps.oficial.tec.br https://gps.oficial.tec.br:* https://api.pwnedpasswords.com https://trigger.macrodroid.com https://*.macrodroid.com`,
   "worker-src 'self' blob:",
   "frame-ancestors 'none'",
   "base-uri 'self'",

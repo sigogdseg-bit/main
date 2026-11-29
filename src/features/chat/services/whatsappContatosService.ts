@@ -568,59 +568,8 @@ export async function carregarContatosParaWhatsapp(
   return lista;
 }
 
+// Mantém apenas o cliente RLS padrão no módulo compartilhado (sem leitura de service_role no bundle cliente)
 async function obterSupabaseConsulta() {
-  if (typeof process !== "undefined" && typeof window === "undefined") {
-    try {
-      let supabaseUrl = process.env?.VITE_SUPABASE_URL || process.env?.SUPABASE_URL;
-      let serviceRoleKey =
-        process.env?.SUPABASE_SERVICE_ROLE_KEY ||
-        process.env?.SUPABASE_SERVICE_KEY ||
-        process.env?.SERVICE_ROLE_KEY;
-
-      if ((!supabaseUrl || !serviceRoleKey) && typeof process !== "undefined") {
-        const fs = (globalThis as any).process?.getBuiltinModule?.("fs");
-        if (fs) {
-          const cwd = process.cwd();
-          for (const file of [".env.local", ".env.production"]) {
-            const p = `${cwd}/${file}`;
-            if (fs.existsSync(p)) {
-              const raw = fs.readFileSync(p, "utf-8");
-              for (const line of raw.split("\n")) {
-                const trimmed = line.trim();
-                if (trimmed && !trimmed.startsWith("#")) {
-                  const eqIdx = trimmed.indexOf("=");
-                  if (eqIdx > 0) {
-                    const k = trimmed.substring(0, eqIdx).trim();
-                    const v = trimmed
-                      .substring(eqIdx + 1)
-                      .replace(/^["']|["']$/g, "")
-                      .trim();
-                    if ((k === "SUPABASE_URL" || k === "VITE_SUPABASE_URL") && !supabaseUrl)
-                      supabaseUrl = v;
-                    if (
-                      (k === "SUPABASE_SERVICE_ROLE_KEY" ||
-                        k === "SUPABASE_SERVICE_KEY" ||
-                        k === "SERVICE_ROLE_KEY") &&
-                      !serviceRoleKey
-                    ) {
-                      serviceRoleKey = v;
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-
-      if (supabaseUrl && serviceRoleKey) {
-        const { createClient } = await import("@supabase/supabase-js");
-        return createClient(supabaseUrl, serviceRoleKey, {
-          auth: { persistSession: false, autoRefreshToken: false },
-        });
-      }
-    } catch {}
-  }
   return supabase;
 }
 

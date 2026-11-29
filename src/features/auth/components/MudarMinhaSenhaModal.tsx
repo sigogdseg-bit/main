@@ -10,6 +10,29 @@ interface MudarMinhaSenhaModalProps {
   forcarTroca?: boolean;
 }
 
+async function verificarSenhaVazadaHibp(senha: string): Promise<boolean> {
+  try {
+    if (typeof crypto === "undefined" || !crypto.subtle) return false;
+    const data = new TextEncoder().encode(senha);
+    const hashBuf = await crypto.subtle.digest("SHA-1", data);
+    const hashHex = Array.from(new Uint8Array(hashBuf))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("")
+      .toUpperCase();
+    const prefix = hashHex.slice(0, 5);
+    const suffix = hashHex.slice(5);
+    const res = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`, {
+      headers: { "Add-Padding": "true" },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return false;
+    const text = await res.text();
+    return text.split("\n").some((line) => line.trim().toUpperCase().startsWith(`${suffix}:`));
+  } catch {
+    return false;
+  }
+}
+
 export function MudarMinhaSenhaModal({ onFechar, forcarTroca = false }: MudarMinhaSenhaModalProps) {
   const { recarregarSessao } = useAuth();
   const [novaSenha, setNovaSenha] = useState("");
@@ -21,8 +44,8 @@ export function MudarMinhaSenhaModal({ onFechar, forcarTroca = false }: MudarMin
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!novaSenha || novaSenha.length < 6) {
-      toast.error("A senha deve conter no mínimo 6 caracteres.");
+    if (!novaSenha || novaSenha.length < 8) {
+      toast.error("A senha deve conter no mínimo 8 caracteres.");
       return;
     }
 
@@ -33,6 +56,14 @@ export function MudarMinhaSenhaModal({ onFechar, forcarTroca = false }: MudarMin
 
     setSalvando(true);
     try {
+      const vazada = await verificarSenhaVazadaHibp(novaSenha);
+      if (vazada) {
+        toast.error(
+          "Esta senha apareceu em vazamentos públicos de dados. Escolha uma senha diferente.",
+        );
+        return;
+      }
+
       const { error } = await supabase.auth.updateUser({ password: novaSenha });
 
       if (error) {
@@ -107,7 +138,7 @@ export function MudarMinhaSenhaModal({ onFechar, forcarTroca = false }: MudarMin
                   type={novaSenhaVisivel ? "text" : "password"}
                   value={novaSenha}
                   onChange={(e) => setNovaSenha(e.target.value)}
-                  placeholder="Mínimo de 6 caracteres"
+                  placeholder="Mínimo de 8 caracteres"
                   className="w-full h-10 pl-3 pr-10 text-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
                   required
                 />
