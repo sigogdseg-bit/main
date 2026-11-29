@@ -406,6 +406,53 @@ export function ModalEnvioRapidoWhatsapp({
   );
   if (!aberto || !podeAcessarWhatsapp) return null;
 
+  const handleAbrirPareamentoWhatsapp = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    const popup = window.open("", "_blank");
+    if (popup) {
+      popup.document.write(
+        "<!DOCTYPE html><html lang='pt-BR'><body style='font-family:system-ui;background:#0f172a;color:#cbd5e1;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'>Carregando painel autenticado do WhatsApp GD...</body></html>",
+      );
+    }
+
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (!accessToken) {
+        popup?.close();
+        toast.error("Sessão expirada. Faça login novamente para acessar o pareamento.");
+        return;
+      }
+
+      const res = await fetch("/api/whatsapp/qrcode", {
+        method: "GET",
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+
+      if (!res.ok) {
+        popup?.close();
+        const errJson = await res.json().catch(() => null);
+        toast.error(errJson?.erro || "Acesso restrito a SuperADM ou Administrador.");
+        return;
+      }
+
+      const html = await res.text();
+      if (popup) {
+        popup.document.open();
+        popup.document.write(html);
+        popup.document.close();
+      } else {
+        const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+        const blobUrl = URL.createObjectURL(blob);
+        window.open(blobUrl, "_blank");
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+      }
+    } catch {
+      popup?.close();
+      toast.error("Não foi possível abrir o painel de pareamento WhatsApp.");
+    }
+  };
+
   return (
     <ModalPortal>
       <div className="fixed inset-0 z-[99999] flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/85 backdrop-blur-md overflow-y-auto select-none animate-fadeIn">
@@ -458,11 +505,12 @@ export function ModalEnvioRapidoWhatsapp({
                     />
                   </button>
 
-                  {!checandoGateway && (
+                  {!checandoGateway && session?.isAdmin && (
                     <a
                       href="/api/whatsapp/qrcode"
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={handleAbrirPareamentoWhatsapp}
                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 underline underline-offset-2 ml-1"
                       title={
                         gatewayOnline

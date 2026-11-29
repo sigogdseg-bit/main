@@ -17,11 +17,8 @@ dist-ssr
 *.local
 .gd-config-local.md
 .env
-.gd-config-local.md
 .env.*
-!.gd-config-local.md
 .env.example
-!.gd-config-local.md
 .env.production
 supabase/.temp/
 

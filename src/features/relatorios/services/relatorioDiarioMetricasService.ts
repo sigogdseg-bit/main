@@ -1461,10 +1461,20 @@ export async function enviarRelatorioDiarioSuperAdm(
     "https://gd.oficial.tec.br"
   ).replace(/\/+$/, "");
 
-  const token =
+  const cfEnv = ((globalThis as any).__CLOUDFLARE_ENV__ || {}) as Record<
+    string,
+    string | undefined
+  >;
+  const token = (
+    envObj.GD_WHATSAPP_TOKEN ||
     envObj.WHATSAPP_GATEWAY_TOKEN ||
-    process.env.WHATSAPP_GATEWAY_TOKEN ||
-    "hunter-guardiao-whatsapp-secret-key-2026";
+    cfEnv.GD_WHATSAPP_TOKEN ||
+    cfEnv.WHATSAPP_GATEWAY_TOKEN ||
+    (typeof process !== "undefined"
+      ? process.env?.GD_WHATSAPP_TOKEN || process.env?.WHATSAPP_GATEWAY_TOKEN
+      : undefined) ||
+    ""
+  ).trim();
 
   const gatewayUrl = (
     envObj.GD_WHATSAPP_GATEWAY_URL ||

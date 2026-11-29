@@ -39,8 +39,12 @@ describe("Hunter — Watchdog de Defesa Ativa, Reversão Automática Anti-SMS e 
       "Deve implementar despacharNotificacaoWhatsappSuperAdmGateway",
     );
     assert.ok(
-      content.includes("hunter-guardiao-whatsapp-secret-key-2026"),
-      "Deve autenticar no WhatsApp Gateway com o token canônico",
+      content.includes("process.env.GD_WHATSAPP_TOKEN"),
+      "Deve autenticar no WhatsApp Gateway dinamicamente via process.env.GD_WHATSAPP_TOKEN (fail-closed)",
+    );
+    assert.ok(
+      !content.includes("hunter-guardiao-whatsapp-secret-key-2026"),
+      "Gateway não deve conter token WhatsApp literal hardcoded no código",
     );
   });
 

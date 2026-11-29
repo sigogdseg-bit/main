@@ -65,7 +65,7 @@ O backend ou Edge Worker do GD Rastreamento faz uma requisição HTTP POST simpl
 ```bash
 curl -X POST https://hunter-whatsapp-gateway.fly.dev/api/send \
   -H "Content-Type: application/json" \
-  -H "x-hunter-token: hunter-guardiao-whatsapp-secret-key-2026" \
+  -H "x-hunter-token: <DEFINIR_VIA_GD_WHATSAPP_TOKEN>" \
   -d '{
     "numero": "11999999999",
     "mensagem": "🚨 Alerta de Segurança GD Rastreamento: Possível toque detectado no seu veículo!"

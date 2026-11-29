@@ -1177,9 +1177,20 @@ export async function notificarAlertaRondaWhatsapp(
   mensagem: string,
 ): Promise<boolean> {
   try {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (accessToken) {
+        headers["Authorization"] = `Bearer ${accessToken}`;
+      }
+    } catch {
+      /* segue sem token se sessão indisponível; servidor responderá 401 */
+    }
+
     const res = await fetch("/api/whatsapp/send", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         telefone: telefoneDestino,
         mensagem,

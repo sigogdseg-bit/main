@@ -186,6 +186,38 @@ export async function sincronizarNumeroGatewayAtivo(
   return cacheNumerosRobo.numeros;
 }
 
+function resolverTokenWhatsappGatewayServidor(): string {
+  const cfEnv = ((globalThis as any).__CLOUDFLARE_ENV__ || {}) as Record<
+    string,
+    string | undefined
+  >;
+  const procEnv = typeof process !== "undefined" ? process.env : undefined;
+  return (
+    cfEnv.GD_WHATSAPP_TOKEN ||
+    cfEnv.WHATSAPP_GATEWAY_TOKEN ||
+    procEnv?.GD_WHATSAPP_TOKEN ||
+    procEnv?.WHATSAPP_GATEWAY_TOKEN ||
+    ""
+  ).trim();
+}
+
+function resolverTokenGpsGatewayServidor(): string {
+  const cfEnv = ((globalThis as any).__CLOUDFLARE_ENV__ || {}) as Record<
+    string,
+    string | undefined
+  >;
+  const procEnv = typeof process !== "undefined" ? process.env : undefined;
+  return (
+    cfEnv.GD_GPS_GATEWAY_TOKEN ||
+    cfEnv.GATEWAY_SECRET ||
+    procEnv?.GD_GPS_GATEWAY_TOKEN ||
+    procEnv?.GATEWAY_SECRET ||
+    cfEnv.SUPABASE_SERVICE_ROLE_KEY ||
+    procEnv?.SUPABASE_SERVICE_ROLE_KEY ||
+    ""
+  ).trim();
+}
+
 /**
  * Despacha mensagem ativa via micro-gateway Baileys no Oracle Cloud
  */
@@ -261,12 +293,12 @@ export async function despacharMensagemWhatsappBaileys(
       if (documento) {
         payloadEnvio.documento = documento;
       }
+      const waToken = resolverTokenWhatsappGatewayServidor();
       const res = await fetch(ep, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Hunter-Token": "hunter-guardiao-whatsapp-secret-key-2026",
-          Authorization: "Bearer hunter-guardiao-whatsapp-secret-key-2026",
+          ...(waToken ? { "X-Hunter-Token": waToken, Authorization: `Bearer ${waToken}` } : {}),
         },
         body: JSON.stringify(payloadEnvio),
         ...(controller ? { signal: controller.signal } : {}),
@@ -458,7 +490,7 @@ async function despacharAlertaEquipeBot(
   if (isAmbienteTeste) return;
 
   const appUrl = "https://gd.oficial.tec.br";
-  const hunterToken = "hunter-guardiao-whatsapp-secret-key-2026";
+  const hunterToken = resolverTokenWhatsappGatewayServidor();
 
   for (const uid of usersApp) {
     try {
@@ -1659,10 +1691,13 @@ async function despacharComandoAoGatewayGps(
   ];
 
   const cmdSanitizado = sanitizarComandoHardware(comando);
-  const secretToken =
-    (typeof process !== "undefined" &&
-      (process.env?.SUPABASE_SERVICE_ROLE_KEY || process.env?.GD_GPS_GATEWAY_TOKEN)) ||
-    "hunter-gateway-secret-2026";
+  const secretToken = resolverTokenGpsGatewayServidor();
+  if (!secretToken) {
+    return {
+      sucesso: false,
+      erro: "Token do Gateway GPS não configurado no ambiente.",
+    };
+  }
 
   for (const host of hosts) {
     try {
@@ -3706,9 +3741,7 @@ export async function processarMensagemWhatsappRecebida(
         if (respTrim === "2") {
           await excluirSessaoAtiva();
           const telDest = telDigitos.startsWith("55") ? telDigitos : `55${telDigitos}`;
-          const tokenGw =
-            (typeof process !== "undefined" ? process.env?.GD_WHATSAPP_TOKEN : undefined) ||
-            "hunter-guardiao-whatsapp-secret-key-2026";
+          const tokenGw = resolverTokenWhatsappGatewayServidor();
           const gwBase = (gatewayUrl || "https://gps.oficial.tec.br/gd/whatsapp").replace(
             /\/+$/,
             "",
@@ -4168,9 +4201,7 @@ export async function processarMensagemWhatsappRecebida(
           });
         } catch {}
 
-        const tokenGw =
-          (typeof process !== "undefined" ? process.env?.GD_WHATSAPP_TOKEN : undefined) ||
-          "hunter-guardiao-whatsapp-secret-key-2026";
+        const tokenGw = resolverTokenWhatsappGatewayServidor();
         const gwBase = (gatewayUrl || "https://gps.oficial.tec.br/gd/whatsapp").replace(/\/+$/, "");
         await fetch(`${gwBase}/api/v1/messages/send`, {
           method: "POST",

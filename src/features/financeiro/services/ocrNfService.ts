@@ -210,9 +210,21 @@ export async function extrairDadosNF(file: File): Promise<OcrNfResultado> {
   // Extração visual multimodal com Gemini Vision (otimizada para mobile)
   const { base64, mimeType } = await fileParaBase64Otimizado(file);
 
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  try {
+    const { supabase } = await import("@/integrations/supabase/client");
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData?.session?.access_token;
+    if (accessToken) {
+      headers["Authorization"] = `Bearer ${accessToken}`;
+    }
+  } catch {
+    /* segue sem token; servidor responderá 401 */
+  }
+
   const response = await fetch("/api/ocr-nf", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify({ base64, mimeType }),
   });
 

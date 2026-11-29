@@ -3305,7 +3305,17 @@ export async function despacharNotificacaoWhatsappSuperAdmGateway(
       /\/$/,
       "",
     );
-    const token = "hunter-guardiao-whatsapp-secret-key-2026";
+    const token = (
+      process.env.GD_WHATSAPP_TOKEN ||
+      process.env.WHATSAPP_GATEWAY_TOKEN ||
+      ""
+    ).trim();
+    if (!token) {
+      console.warn(
+        "🔒 [WHATSAPP SUPERADM GATEWAY] GD_WHATSAPP_TOKEN ausente no ambiente; disparo abortado (fail-closed).",
+      );
+      return;
+    }
 
     for (const fone of fonesWhatsapp) {
       try {
@@ -3579,8 +3589,7 @@ export function validarAutenticacaoHttp(req: http.IncomingMessage): boolean {
     process.env.GATEWAY_SECRET,
     process.env.HUNTER_GATEWAY_TOKEN,
     process.env.SUPABASE_SERVICE_ROLE_KEY,
-    "hunter-gateway-secret-2026",
-  ].filter(Boolean) as string[];
+  ].filter((t): t is string => Boolean(t && t.trim()));
 
   if (typeof secretHeader === "string" && secretHeader.trim()) {
     if (tokensValidos.includes(secretHeader.trim())) return true;

@@ -17,8 +17,12 @@ describe("Hunter — Notificações Imediatas via WhatsApp para o SuperADM", () 
       "Deve apontar para o gateway Baileys oficial do GD na VPS",
     );
     assert.ok(
-      serverContent.includes("hunter-guardiao-whatsapp-secret-key-2026"),
-      "Deve utilizar o token secreto de autenticação do micro-gateway",
+      serverContent.includes("getGdWhatsappToken("),
+      "Deve resolver o token secreto do micro-gateway dinamicamente via getGdWhatsappToken (fail-closed)",
+    );
+    assert.ok(
+      !serverContent.includes("hunter-guardiao-whatsapp-secret-key-2026"),
+      "src/server.ts não deve conter token WhatsApp literal hardcoded",
     );
   });
 

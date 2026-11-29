@@ -101,4 +101,30 @@ describe("Hunter — Blindagem de Segurança, Sigilo de Infraestrutura e Interfa
       );
     }
   });
+
+  it("7. chatbotxBridge.ts e motoristasService.ts não devem conter tokens de gateway ou VITE_GEMINI_API_KEY", () => {
+    const bridgeContent = fs.readFileSync(
+      path.join(root, "src/shared/lib/chatbotxBridge.ts"),
+      "utf-8",
+    );
+    assert.ok(
+      !bridgeContent.includes("hunter-guardiao-whatsapp-secret-key-2026"),
+      "chatbotxBridge.ts não pode expor token literal no bundle cliente.",
+    );
+    assert.ok(
+      !bridgeContent.includes("VITE_WHATSAPP_GATEWAY_TOKEN") &&
+        !bridgeContent.includes("VITE_CHATBOTX_TOKEN"),
+      "chatbotxBridge.ts não pode ler tokens privados via VITE_*.",
+    );
+
+    const motContent = fs.readFileSync(
+      path.join(root, "src/features/motoristas/services/motoristasService.ts"),
+      "utf-8",
+    );
+    assert.ok(
+      !motContent.includes("VITE_GEMINI_API_KEY") &&
+        !motContent.includes("generativelanguage.googleapis.com"),
+      "motoristasService.ts não pode chamar Gemini diretamente do navegador.",
+    );
+  });
 });

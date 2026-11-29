@@ -890,14 +890,8 @@ function normalizarCpfCnh(c: any): string | null {
 }
 
 export async function extrairDadosCNH(file: File): Promise<OcrCnhResultado> {
-  // SEGURANÇA: Nunca incluir chave de API no bundle do cliente.
-  // O OCR é executado via proxy seguro /api/ocr-cnh (same-origin).
-  // A chave VITE_GEMINI_API_KEY permanece apenas no servidor.
-  const apiKey = import.meta.env.VITE_GEMINI_API_KEY ?? "";
-
-  if (!apiKey) {
-    console.warn("[OCR CNH] Chave de API não configurada no cliente. Usando proxy interno.");
-  }
+  // SEGURANÇA: Nunca incluir ou ler chave de API Gemini no bundle do cliente.
+  // O OCR é executado exclusivamente via proxy autenticado /api/ocr-cnh (same-origin).
 
   // Converter arquivo para base64
   const base64 = await new Promise<string>((resolve, reject) => {
@@ -926,12 +920,25 @@ export async function extrairDadosCNH(file: File): Promise<OcrCnhResultado> {
 
   let extracted: any = null;
 
-  // 1. Tenta via proxy interno de alta performance (/api/ocr-cnh)
-  // Esse proxy roda no mesmo domínio (same-origin), sendo imune a bloqueios de CSP, CORS e adblockers
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData?.session?.access_token;
+    if (accessToken) {
+      headers["Authorization"] = `Bearer ${accessToken}`;
+    }
+  } catch {
+    /* segue sem token; /api/ocr-cnh validará e retornará 401 */
+  }
+
+  // Proxy interno autenticado (/api/ocr-cnh)
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 30000);
   try {
     const res = await fetch("/api/ocr-cnh", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      headers,
       body: JSON.stringify({ base64, mimeType }),
     });
     if (res.ok) {
@@ -939,85 +946,25 @@ export async function extrairDadosCNH(file: File): Promise<OcrCnhResultado> {
       if (json?.ok && json.data) {
         extracted = json.data;
       }
+    } else {
+      const errJson = (await res.json().catch(() => null)) as any;
+      const msg =
+        errJson?.error ||
+        errJson?.message ||
+        `Falha no leitor de CNH (${res.status}). Preencha os dados manualmente.`;
+      throw new Error(msg);
     }
-  } catch (err) {
-    console.warn("[OCR CNH] Proxy interno indisponível, tentando chamada direta:", err);
+  } catch (err: any) {
+    if (err instanceof Error && err.message) {
+      throw err;
+    }
+    throw new Error("Não foi possível ler a CNH automaticamente. Preencha os dados manualmente.");
+  } finally {
+    clearTimeout(timeoutId);
   }
 
-  // 2. Se o proxy não retornou, tenta chamada direta
   if (!extracted) {
-    const prompt = `Você é um perito oficial e especialista em leitura de documentos brasileiros de trânsito (CNH - Carteira Nacional de Habilitação).
-O documento pode ser:
-1. Documento Digital Oficial em PDF (Senatran / CNH Digital / Vio);
-2. Foto de CNH física impressa em papel (modelo clássico verde, modelo novo verde-amarelo, aberta, dobrada, ou apenas a parte de dados/frente);
-3. Foto tirada pela câmera de celular ou captura de tela.
-
-Extraia com máxima precisão e fidelidade todos os campos disponíveis:
-- nome: Nome completo do condutor / titular (se houver MRZ no rodapé, verifique a linha 3 como DARIO<<NOVAES<GONCALVES<JUNIOR)
-- cpf: Os 11 dígitos do CPF (ex: 000.000.000-00 ou números puros)
-- data_nascimento: Data de nascimento no formato YYYY-MM-DD
-- cnh_numero: Número do Registro da CNH (campo "N° REGISTRO", 11 dígitos numéricos, ou linha 1 do MRZ)
-- cnh_categoria: Categoria de habilitação (ex: A, B, AB, C, D, E, ACC)
-- cnh_validade: Data de validade da CNH no formato YYYY-MM-DD
-- cnh_primeira_habilitacao: Data da primeira habilitação no formato YYYY-MM-DD
-- cnh_renach: Código RENACH do formulário (ex: RJ7409048M3 ou similar)
-- cnh_observacoes: Campo de observações (ex: "EAR", "A", restrições médicas) se houver
-
-REGRAS:
-- Retorne EXCLUSIVAMENTE um objeto JSON válido com essas chaves.
-- Se algum campo não estiver legível ou não existir no modelo da foto, atribua null a ele.
-- Não invente dados.
-- Sem markdown ou explicações fora do JSON.`;
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 30000);
-
-    let response: Response;
-    try {
-      response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-lite:generateContent?key=${apiKey}`,
-        {
-          method: "POST",
-          signal: controller.signal,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [{ text: prompt }, { inline_data: { mime_type: mimeType, data: base64 } }],
-              },
-            ],
-            generationConfig: {
-              temperature: 0,
-              responseMimeType: "application/json",
-              maxOutputTokens: 1024,
-            },
-          }),
-        },
-      );
-    } catch (fetchErr: any) {
-      throw new Error(
-        `Falha de conexão ao enviar o documento: ${fetchErr?.message || "Verifique sua rede ou preencha manualmente."}`,
-      );
-    } finally {
-      clearTimeout(timeoutId);
-    }
-
-    if (!response.ok) {
-      const erroTxt = await response.text();
-      console.error("[OCR CNH] Erro na API Gemini:", response.status, erroTxt);
-      throw new Error(
-        `Falha no leitor de CNH (${response.status}). Preencha os dados manualmente.`,
-      );
-    }
-
-    const json = await response.json();
-    const texto = json?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-
-    // Extrair JSON da resposta
-    const match = texto.match(/\{[\s\S]*\}/);
-    if (!match) throw new Error("OCR não retornou dados estruturados.");
-
-    extracted = JSON.parse(match[0]);
+    throw new Error("OCR não retornou dados estruturados.");
   }
 
   // Normalização refinada de datas e CPF

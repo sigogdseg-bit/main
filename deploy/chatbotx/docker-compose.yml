@@ -14,13 +14,13 @@ volumes:
   caddy-data:
   caddy-config:
 
-x-common-environment: &common-env # Chaves de Autenticação e Criptografia (Altere no arquivo .env)
-  BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-VLu1KcS63DTTnZU3Dh/ykI9Ld26YQXy/1IMJdZf/kHI=}
+x-common-environment: &common-env # Chaves de Autenticação e Criptografia (Exigidas via .env)
+  BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Defina BETTER_AUTH_SECRET no .env}
   BETTER_AUTH_URL: ${CHATBOTX_PUBLIC_URL:-http://localhost:3123}
-  ENCRYPTION_KEY: ${ENCRYPTION_KEY:-51112f8099c4597dff033d2d94c2f4bde95802d3027ecd0944b7647a8861e53e}
+  ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Defina ENCRYPTION_KEY no .env}
 
   # Banco de Dados TimescaleDB / PostgreSQL
-  DATABASE_URL: postgresql://${POSTGRES_USER:-chatbotx}:${POSTGRES_PASSWORD:-secretkey}@postgres:5432/${POSTGRES_DB:-chatbotx}?schema=public
+  DATABASE_URL: postgresql://${POSTGRES_USER:-chatbotx}:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}@postgres:5432/${POSTGRES_DB:-chatbotx}?schema=public
   RUN_DB_MIGRATE: "true"
   RUN_DB_SEED: "true"
 
@@ -28,17 +28,17 @@ x-common-environment: &common-env # Chaves de Autenticação e Criptografia (Alt
   REDIS_URL: redis://redis:6379
 
   # Mensageria em Tempo Real
-  REALTIME_API_KEY: ${REALTIME_API_KEY:-secretkey}
-  REALTIME_BROADCAST_SECRET: ${REALTIME_BROADCAST_SECRET:-e1aad81f3055b8270d0e2fb5692598ce47b929ab76128b158b46d3ff2de9b6d3}
+  REALTIME_API_KEY: ${REALTIME_API_KEY:?Defina REALTIME_API_KEY no .env}
+  REALTIME_BROADCAST_SECRET: ${REALTIME_BROADCAST_SECRET:?Defina REALTIME_BROADCAST_SECRET no .env}
 
   # Executor de Código JavaScript / Sandbox Isolado
   JAVASCRIPT_EXECUTOR_URL: http://javascript-executor:3210
-  JAVASCRIPT_EXECUTOR_TOKEN: ${JAVASCRIPT_EXECUTOR_TOKEN:-hunter-guardiao-executor-token-32chars}
+  JAVASCRIPT_EXECUTOR_TOKEN: ${JAVASCRIPT_EXECUTOR_TOKEN:?Defina JAVASCRIPT_EXECUTOR_TOKEN no .env}
 
   # Storage S3 / RustFS
   S3_ENDPOINT: ${S3_ENDPOINT:-http://filesystem:9000}
   S3_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:-chatbotx}
-  S3_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:-secretkey}
+  S3_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?Defina RUSTFS_SECRET_KEY no .env}
   S3_BUCKET: chatbotx
   S3_REGION: us-east-1
   NEXT_PUBLIC_ASSET_URL: ${CHATBOTX_PUBLIC_URL:-http://localhost:3123}/storage/
@@ -59,7 +59,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-chatbotx}
       POSTGRES_USER: ${POSTGRES_USER:-chatbotx}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secretkey}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
     volumes:
       - chatbotx-db-data:/home/postgres/pgdata
     healthcheck:
@@ -92,7 +92,7 @@ services:
       - chatbotx-net
     environment:
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-chatbotx}
-      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-secretkey}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?Defina RUSTFS_SECRET_KEY no .env}
     volumes:
       - chatbotx-storage-data:/data
     healthcheck:
@@ -109,7 +109,7 @@ services:
     networks:
       - chatbotx-net
     environment:
-      TOKEN: ${JAVASCRIPT_EXECUTOR_TOKEN:-hunter-guardiao-executor-token-32chars}
+      TOKEN: ${JAVASCRIPT_EXECUTOR_TOKEN:?Defina JAVASCRIPT_EXECUTOR_TOKEN no .env}
 
   # 5. Servidor de Realtime
   realtime:

@@ -96,65 +96,97 @@ describe("Hunter GPS Gateway — Hotfix de Segurança e Protocolo GT06 0x80", ()
     conexoesAtivas.delete(socket);
   });
 
-  it("b) /api/comando e /api/conexoes retornam 401 sem credencial válida", () => {
-    // 1. Sem nenhum header de autorização
-    const reqSemAuth = {
-      headers: {},
-      socket: { remoteAddress: "127.0.0.1" },
-    } as unknown as http.IncomingMessage;
-    assert.equal(
-      validarAutenticacaoHttp(reqSemAuth),
-      false,
-      "Deve recusar requisição sem cabeçalhos de autenticação",
-    );
+  it("b) /api/comando e /api/conexoes operam fail-closed sem env e retornam 401 sem credencial válida", () => {
+    const prevGw = process.env.GD_GPS_GATEWAY_TOKEN;
+    const prevSecret = process.env.GATEWAY_SECRET;
+    const prevHunter = process.env.HUNTER_GATEWAY_TOKEN;
+    const prevSr = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    try {
+      delete process.env.GD_GPS_GATEWAY_TOKEN;
+      delete process.env.GATEWAY_SECRET;
+      delete process.env.HUNTER_GATEWAY_TOKEN;
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-    // 2. Com token inválido via Bearer
-    const reqTokenInvalido = {
-      headers: { authorization: "Bearer token-falso-12345" },
-      socket: { remoteAddress: "127.0.0.1" },
-    } as unknown as http.IncomingMessage;
-    assert.equal(
-      validarAutenticacaoHttp(reqTokenInvalido),
-      false,
-      "Deve recusar token inválido via Bearer",
-    );
+      // 0. Sem variáveis no ambiente deve operar fail-closed recusando qualquer requisição
+      assert.equal(
+        validarAutenticacaoHttp({
+          headers: { authorization: "Bearer hunter-gateway-secret-2026" },
+          socket: { remoteAddress: "127.0.0.1" },
+        } as unknown as http.IncomingMessage),
+        false,
+        "Sem token configurado no ambiente deve recusar mesmo antiga chave literal (fail-closed)",
+      );
 
-    // 3. Com segredo inválido via x-gateway-secret
-    const reqSecretInvalido = {
-      headers: { "x-gateway-secret": "segredo-incorreto" },
-      socket: { remoteAddress: "127.0.0.1" },
-    } as unknown as http.IncomingMessage;
-    assert.equal(
-      validarAutenticacaoHttp(reqSecretInvalido),
-      false,
-      "Deve recusar segredo inválido via x-gateway-secret",
-    );
+      process.env.GD_GPS_GATEWAY_TOKEN = "unit-test-gps-gateway-secret-only";
 
-    // 4. Com credencial válida via Bearer
-    const reqTokenValido = {
-      headers: {
-        authorization: "Bearer hunter-gateway-secret-2026",
-      },
-      socket: { remoteAddress: "127.0.0.1" },
-    } as unknown as http.IncomingMessage;
-    assert.equal(
-      validarAutenticacaoHttp(reqTokenValido),
-      true,
-      "Deve aceitar credencial válida via Bearer",
-    );
+      // 1. Sem nenhum header de autorização
+      const reqSemAuth = {
+        headers: {},
+        socket: { remoteAddress: "127.0.0.1" },
+      } as unknown as http.IncomingMessage;
+      assert.equal(
+        validarAutenticacaoHttp(reqSemAuth),
+        false,
+        "Deve recusar requisição sem cabeçalhos de autenticação",
+      );
 
-    // 5. Com credencial válida via x-gateway-secret
-    const reqSecretValido = {
-      headers: {
-        "x-gateway-secret": "hunter-gateway-secret-2026",
-      },
-      socket: { remoteAddress: "127.0.0.1" },
-    } as unknown as http.IncomingMessage;
-    assert.equal(
-      validarAutenticacaoHttp(reqSecretValido),
-      true,
-      "Deve aceitar credencial válida via x-gateway-secret",
-    );
+      // 2. Com token inválido via Bearer
+      const reqTokenInvalido = {
+        headers: { authorization: "Bearer token-falso-12345" },
+        socket: { remoteAddress: "127.0.0.1" },
+      } as unknown as http.IncomingMessage;
+      assert.equal(
+        validarAutenticacaoHttp(reqTokenInvalido),
+        false,
+        "Deve recusar token inválido via Bearer",
+      );
+
+      // 3. Com segredo inválido via x-gateway-secret
+      const reqSecretInvalido = {
+        headers: { "x-gateway-secret": "segredo-incorreto" },
+        socket: { remoteAddress: "127.0.0.1" },
+      } as unknown as http.IncomingMessage;
+      assert.equal(
+        validarAutenticacaoHttp(reqSecretInvalido),
+        false,
+        "Deve recusar segredo inválido via x-gateway-secret",
+      );
+
+      // 4. Com credencial válida via Bearer
+      const reqTokenValido = {
+        headers: {
+          authorization: "Bearer unit-test-gps-gateway-secret-only",
+        },
+        socket: { remoteAddress: "127.0.0.1" },
+      } as unknown as http.IncomingMessage;
+      assert.equal(
+        validarAutenticacaoHttp(reqTokenValido),
+        true,
+        "Deve aceitar credencial válida via Bearer",
+      );
+
+      // 5. Com credencial válida via x-gateway-secret
+      const reqSecretValido = {
+        headers: {
+          "x-gateway-secret": "unit-test-gps-gateway-secret-only",
+        },
+        socket: { remoteAddress: "127.0.0.1" },
+      } as unknown as http.IncomingMessage;
+      assert.equal(
+        validarAutenticacaoHttp(reqSecretValido),
+        true,
+        "Deve aceitar credencial válida via x-gateway-secret",
+      );
+    } finally {
+      if (prevGw === undefined) delete process.env.GD_GPS_GATEWAY_TOKEN;
+      else process.env.GD_GPS_GATEWAY_TOKEN = prevGw;
+      if (prevSecret === undefined) delete process.env.GATEWAY_SECRET;
+      else process.env.GATEWAY_SECRET = prevSecret;
+      if (prevHunter === undefined) delete process.env.HUNTER_GATEWAY_TOKEN;
+      else process.env.HUNTER_GATEWAY_TOKEN = prevHunter;
+      if (prevSr === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      else process.env.SUPABASE_SERVICE_ROLE_KEY = prevSr;
+    }
   });
 
   it("c) processarAutoThrottleCoban não envia C,05m nem C,10s ASCII em socket GT06", () => {

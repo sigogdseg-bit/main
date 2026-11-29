@@ -25,7 +25,7 @@ const CSP_DIRECTIVES = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
-  `connect-src 'self' ${SUPABASE_ORIGIN ? `${SUPABASE_ORIGIN} wss://${SUPABASE_HOST}` : ""} https://*.supabase.co https://*.cloudflareinsights.com https://cloudflareinsights.com https://*.openstreetmap.org https://photon.komoot.io https://*.project-osrm.org https://router.project-osrm.org https://routing.openstreetmap.de https://*.arcgisonline.com https://*.maptiler.com https://api.mapbox.com https://*.mapbox.com https://gd.oficial.tec.br https://*.z-api.io https://*.evolution-api.com https://gps.oficial.tec.br:* http://gps.oficial.tec.br:* http://167.234.233.82:* https://167.234.233.82:* http://137.66.4.11:* https://137.66.4.11:* https://hunter-gps-gateway.fly.dev http://hunter-gps-gateway.fly.dev:* https://gd-whatsapp-gateway.fly.dev https://generativelanguage.googleapis.com https://trigger.macrodroid.com https://*.macrodroid.com`,
+  `connect-src 'self' ${SUPABASE_ORIGIN ? `${SUPABASE_ORIGIN} wss://${SUPABASE_HOST}` : ""} https://*.supabase.co https://*.cloudflareinsights.com https://cloudflareinsights.com https://*.openstreetmap.org https://photon.komoot.io https://*.project-osrm.org https://router.project-osrm.org https://routing.openstreetmap.de https://*.arcgisonline.com https://*.maptiler.com https://api.mapbox.com https://*.mapbox.com https://gd.oficial.tec.br https://*.z-api.io https://*.evolution-api.com https://gps.oficial.tec.br https://gps.oficial.tec.br:* https://trigger.macrodroid.com https://*.macrodroid.com`,
   "worker-src 'self' blob:",
   "frame-ancestors 'none'",
   "base-uri 'self'",
@@ -64,6 +64,7 @@ import {
 } from "./features/monitor-gps/constants/alertasCatalogo";
 
 const SECURITY_HEADERS: Record<string, string> = {
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
   "X-Frame-Options": "DENY",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "strict-origin-when-cross-origin",
@@ -157,19 +158,14 @@ async function broadcastEventoRealtime(
 
 function getGeminiApiKey(env: unknown): string {
   const envObj = (env || {}) as Record<string, string | undefined>;
-  let apiKey =
-    envObj.GEMINI_API_KEY ||
-    envObj.VITE_GEMINI_API_KEY ||
-    process.env.GEMINI_API_KEY ||
-    process.env.VITE_GEMINI_API_KEY ||
-    "";
+  let apiKey = envObj.GEMINI_API_KEY || process.env.GEMINI_API_KEY || "";
 
   if (!apiKey && typeof process !== "undefined") {
     try {
       const fs = (globalThis as any).process?.getBuiltinModule?.("fs");
       if (fs) {
         const cwd = process.cwd();
-        for (const file of [".env.local", ".env.production"]) {
+        for (const file of [".env.local"]) {
           const p = `${cwd}/${file}`;
           if (fs.existsSync(p)) {
             const raw = fs.readFileSync(p, "utf-8");
@@ -178,10 +174,7 @@ function getGeminiApiKey(env: unknown): string {
               if (k && v.length) {
                 const trimmedK = k.trim();
                 const trimmedV = v.join("=").trim();
-                if (
-                  (trimmedK === "GEMINI_API_KEY" || trimmedK === "VITE_GEMINI_API_KEY") &&
-                  !apiKey
-                ) {
+                if (trimmedK === "GEMINI_API_KEY" && !apiKey) {
                   apiKey = trimmedV;
                 }
               }
@@ -195,6 +188,148 @@ function getGeminiApiKey(env: unknown): string {
   }
 
   return apiKey;
+}
+
+function getRuntimeEnvObj(env: unknown): Record<string, string | undefined> {
+  const localEnv = (env || {}) as Record<string, string | undefined>;
+  const cfEnv = ((globalThis as any).__CLOUDFLARE_ENV__ || {}) as Record<
+    string,
+    string | undefined
+  >;
+  return { ...cfEnv, ...localEnv };
+}
+
+function getGdWhatsappToken(env: unknown): string {
+  const envObj = getRuntimeEnvObj(env);
+  return (
+    envObj.GD_WHATSAPP_TOKEN ||
+    envObj.WHATSAPP_GATEWAY_TOKEN ||
+    (typeof process !== "undefined"
+      ? process.env?.GD_WHATSAPP_TOKEN || process.env?.WHATSAPP_GATEWAY_TOKEN
+      : undefined) ||
+    ""
+  ).trim();
+}
+
+function getGdGpsGatewayToken(env: unknown): string {
+  const envObj = getRuntimeEnvObj(env);
+  return (
+    envObj.GD_GPS_GATEWAY_TOKEN ||
+    envObj.GATEWAY_SECRET ||
+    (typeof process !== "undefined"
+      ? process.env?.GD_GPS_GATEWAY_TOKEN || process.env?.GATEWAY_SECRET
+      : undefined) ||
+    envObj.SUPABASE_SERVICE_ROLE_KEY ||
+    (typeof process !== "undefined" ? process.env?.SUPABASE_SERVICE_ROLE_KEY : undefined) ||
+    ""
+  ).trim();
+}
+
+function getGdCronSecret(env: unknown): string {
+  const envObj = getRuntimeEnvObj(env);
+  return (
+    envObj.GD_CRON_SECRET ||
+    envObj.CRON_SECRET ||
+    (typeof process !== "undefined"
+      ? process.env?.GD_CRON_SECRET || process.env?.CRON_SECRET
+      : undefined) ||
+    ""
+  ).trim();
+}
+
+async function autenticarChamadorWhatsappOuJwt(
+  request: Request,
+  env: unknown,
+  opcoes: {
+    permitirTokenInterno?: boolean;
+    rolesPermitidas?: string[];
+    exigirNaoAuditor?: boolean;
+    mensagemNaoAutenticado?: string;
+  } = {},
+): Promise<Response | null> {
+  const jsonErro = (status: number, mensagem: string) =>
+    new Response(JSON.stringify({ sucesso: false, error: mensagem, erro: mensagem }), {
+      status,
+      headers: { "Content-Type": "application/json", ...SECURITY_HEADERS },
+    });
+
+  const envObj = (env || {}) as Record<string, string | undefined>;
+  const hunterTokenHeader = (request.headers.get("X-Hunter-Token") || "").trim();
+  const authHeader = (request.headers.get("Authorization") || "").trim();
+  const bearerToken = authHeader.replace(/^Bearer\s+/i, "").trim();
+
+  if (opcoes.permitirTokenInterno) {
+    const waToken = getGdWhatsappToken(env);
+    const tokensInternos = [waToken].filter((t): t is string => Boolean(t));
+
+    if (
+      (hunterTokenHeader && tokensInternos.includes(hunterTokenHeader)) ||
+      (bearerToken && tokensInternos.includes(bearerToken))
+    ) {
+      return null;
+    }
+  }
+
+  if (!bearerToken) {
+    return jsonErro(401, opcoes.mensagemNaoAutenticado || "Autenticação obrigatória.");
+  }
+
+  const { supabaseUrl, supabaseAnonKey, serviceRoleKey } = getSupabaseServerParams(env);
+  if (!supabaseUrl || !serviceRoleKey) {
+    return jsonErro(500, "Ambiente Supabase não configurado.");
+  }
+
+  const resUser = await fetch(`${supabaseUrl}/auth/v1/user`, {
+    headers: {
+      apikey: supabaseAnonKey || serviceRoleKey,
+      Authorization: `Bearer ${bearerToken}`,
+      Accept: "application/json",
+    },
+  }).catch(() => null);
+
+  if (!resUser || !resUser.ok) {
+    return jsonErro(401, "Sessão inválida ou expirada.");
+  }
+
+  const callerUser = (await resUser.json().catch(() => null)) as { id?: string } | null;
+  const callerId = callerUser?.id;
+  if (!callerId) {
+    return jsonErro(401, "Usuário não identificado.");
+  }
+
+  const resPerfil = await fetch(
+    `${supabaseUrl}/rest/v1/profiles?id=eq.${callerId}&select=role,ativo`,
+    {
+      headers: {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+        Accept: "application/json",
+      },
+    },
+  ).catch(() => null);
+
+  if (resPerfil && resPerfil.ok) {
+    const perfis = (await resPerfil.json().catch(() => [])) as any[];
+    const perfilCaller = perfis?.[0];
+    const roleAtual = String(perfilCaller?.role || "").toLowerCase();
+    if (perfilCaller?.ativo === false) {
+      return jsonErro(403, "Perfil inativo para esta operação.");
+    }
+    if (opcoes.exigirNaoAuditor && roleAtual === "superadmin_auditor") {
+      return jsonErro(403, "Ação bloqueada: perfil auditor em modo somente leitura.");
+    }
+    if (
+      opcoes.rolesPermitidas &&
+      opcoes.rolesPermitidas.length > 0 &&
+      !opcoes.rolesPermitidas.includes(roleAtual)
+    ) {
+      return jsonErro(403, "Acesso restrito ao perfil autorizado.");
+    }
+  } else if (opcoes.rolesPermitidas && opcoes.rolesPermitidas.length > 0) {
+    return jsonErro(403, "Não foi possível validar privilégios do usuário.");
+  }
+
+  return null;
 }
 
 const CONSUMED_INVITE_TOKENS = new Set<string>();
@@ -648,10 +783,10 @@ async function despacharNotificacaoWhatsappSuperAdm(
     const gatewayUrl = "https://gps.oficial.tec.br/gd/whatsapp";
     const endpointsGateway = [gatewayUrl];
 
-    const token =
-      envObj.GD_WHATSAPP_TOKEN ||
-      (typeof process !== "undefined" ? process.env?.GD_WHATSAPP_TOKEN : undefined) ||
-      "hunter-guardiao-whatsapp-secret-key-2026";
+    const token = getGdWhatsappToken(env);
+    if (!token) {
+      return;
+    }
 
     // Blindagem anti-self: nunca despacha para os números do próprio robô/gateway
     setTelefonesWhatsapp.delete("5524992501512");
@@ -6957,10 +7092,16 @@ async function handleApiPropostas(request: Request, env: unknown): Promise<Respo
 
       const gatewayUrl = "https://gps.oficial.tec.br/gd/whatsapp";
 
-      const tokenGw =
-        (env as any)?.GD_WHATSAPP_TOKEN ||
-        (typeof process !== "undefined" ? process.env?.GD_WHATSAPP_TOKEN : undefined) ||
-        "hunter-guardiao-whatsapp-secret-key-2026";
+      const tokenGw = getGdWhatsappToken(env);
+      if (!tokenGw) {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            message: "Token do Gateway WhatsApp não configurado no servidor.",
+          }),
+          { status: 500, headers: corsHeaders },
+        );
+      }
       let envioOk = false;
 
       const payloadEnvio: any = {
@@ -10365,10 +10506,10 @@ async function despacharWhatsappAlertaServer(
       return;
     }
 
-    const token =
-      (_env as any)?.GD_WHATSAPP_TOKEN ||
-      (typeof process !== "undefined" ? process.env?.GD_WHATSAPP_TOKEN : undefined) ||
-      "hunter-guardiao-whatsapp-secret-key-2026";
+    const token = getGdWhatsappToken(_env);
+    if (!token) {
+      return;
+    }
     const dataHoraBrasil = new Intl.DateTimeFormat("pt-BR", {
       timeZone: "America/Sao_Paulo",
       day: "2-digit",
@@ -11991,11 +12132,16 @@ async function handleApiGateway(request: Request, env: unknown): Promise<Respons
       let ultimoErro = "";
       let ultimaRespostaJson: any = null;
       let respostaEnfileirada: any = null;
-      const gatewayToken =
-        (env as any)?.SUPABASE_SERVICE_ROLE_KEY ||
-        (env as any)?.GD_GPS_GATEWAY_TOKEN ||
-        (env as any)?.GATEWAY_SECRET ||
-        "hunter-gateway-secret-2026";
+      const gatewayToken = getGdGpsGatewayToken(env);
+      if (!gatewayToken) {
+        return new Response(
+          JSON.stringify({
+            sucesso: false,
+            mensagem: "Token do Gateway GPS não configurado no servidor.",
+          }),
+          { status: 500, headers: { "Content-Type": "application/json", ...SECURITY_HEADERS } },
+        );
+      }
       for (const host of hosts) {
         try {
           const controller = new AbortController();
@@ -12081,11 +12227,17 @@ async function handleApiGateway(request: Request, env: unknown): Promise<Respons
     const conexoesConsolidadas: any[] = [];
     let respondeuPeloMenosUm = false;
     const errosDiag: Record<string, string> = {};
-    const gatewayToken =
-      (env as any)?.SUPABASE_SERVICE_ROLE_KEY ||
-      (env as any)?.GD_GPS_GATEWAY_TOKEN ||
-      (env as any)?.GATEWAY_SECRET ||
-      "hunter-gateway-secret-2026";
+    const gatewayToken = getGdGpsGatewayToken(env);
+    if (!gatewayToken) {
+      return new Response(
+        JSON.stringify({
+          sucesso: false,
+          conexoes: [],
+          erro: "Token do Gateway GPS não configurado no servidor.",
+        }),
+        { status: 500, headers: { "Content-Type": "application/json", ...SECURITY_HEADERS } },
+      );
+    }
 
     for (const host of hosts) {
       try {
@@ -12198,6 +12350,13 @@ async function handleApiWhatsapp(
   // 2. POST /api/whatsapp/send
   if (url.pathname === "/api/whatsapp/send" && request.method === "POST") {
     try {
+      const authRes = await autenticarChamadorWhatsappOuJwt(request, env, {
+        permitirTokenInterno: true,
+        exigirNaoAuditor: true,
+        mensagemNaoAutenticado: "Autenticação obrigatória para disparo WhatsApp.",
+      });
+      if (authRes) return authRes;
+
       const { supabaseUrl, serviceRoleKey } = getSupabaseServerParams(env);
       const adminSb = createClient(supabaseUrl, serviceRoleKey, {
         auth: { persistSession: false, autoRefreshToken: false },
@@ -12225,11 +12384,16 @@ async function handleApiWhatsapp(
       }
 
       const body = await request.json();
-      const token =
-        (env as any)?.GD_WHATSAPP_TOKEN ||
-        (env as any)?.WHATSAPP_GATEWAY_TOKEN ||
-        (typeof process !== "undefined" ? process.env?.GD_WHATSAPP_TOKEN : undefined) ||
-        "hunter-guardiao-whatsapp-secret-key-2026";
+      const token = getGdWhatsappToken(env);
+      if (!token) {
+        return new Response(
+          JSON.stringify({
+            sucesso: false,
+            erro: "Token do Gateway WhatsApp não configurado no servidor.",
+          }),
+          { status: 500, headers: { "Content-Type": "application/json", ...SECURITY_HEADERS } },
+        );
+      }
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 12000);
       const res = await fetch(`${gatewayUrl}/api/v1/messages/send`, {
@@ -12299,23 +12463,142 @@ async function handleApiWhatsapp(
     }
   }
 
-  // 3. GET /api/whatsapp/qrcode
+  // 3. GET /api/whatsapp/qrcode (Proxy autenticado — nunca expõe GD_WHATSAPP_TOKEN na URL ou HTML)
   if (url.pathname === "/api/whatsapp/qrcode" && request.method === "GET") {
-    const gdToken = (env as any)?.GD_WHATSAPP_TOKEN || process.env?.GD_WHATSAPP_TOKEN || "";
-    return Response.redirect(
-      `https://gps.oficial.tec.br/gd/whatsapp${gdToken ? `?token=${encodeURIComponent(gdToken)}` : ""}`,
-      302,
-    );
+    try {
+      const authRes = await autenticarChamadorWhatsappOuJwt(request, env, {
+        permitirTokenInterno: false,
+        rolesPermitidas: ["superadmin", "adm", "admin"],
+        exigirNaoAuditor: true,
+      });
+      if (authRes) return authRes;
+
+      const gdToken = getGdWhatsappToken(env);
+      if (!gdToken) {
+        return new Response(
+          JSON.stringify({
+            sucesso: false,
+            erro: "Token do Gateway WhatsApp não configurado no servidor.",
+          }),
+          { status: 500, headers: { "Content-Type": "application/json", ...SECURITY_HEADERS } },
+        );
+      }
+      const res = await fetch(`${gatewayUrl}/`, {
+        method: "GET",
+        headers: {
+          Accept: "text/html",
+          Authorization: `Bearer ${gdToken}`,
+          "X-Hunter-Token": gdToken,
+        },
+      });
+      const rawHtml = await res.text();
+      // Remove qualquer vestígio do token do gateway na página e roteia desconexão/refresh via proxy autenticado
+      const sanitizedHtml = rawHtml
+        .replace(/\?token=[^"'&\s<>]*/g, "")
+        .replace(/<input[^>]*name=["']token["'][^>]*>/gi, "")
+        .replace(/<meta\s+http-equiv=["']refresh["'][^>]*>/gi, "")
+        .replace(
+          /<form\s+method=["']POST["'][^>]*>([\s\S]*?)<\/form>/i,
+          `<div style="margin-top:24px;"><button type="button" onclick="desconectarLinhaGd()" class="btn-danger">Desconectar Aparelho para Trocar Linha</button></div>`,
+        )
+        .replace(
+          "</body>",
+          `<script>
+            function obterBaseApi() {
+              try {
+                if (window.location && window.location.origin && window.location.origin !== "null" && window.location.origin.startsWith("http")) {
+                  return window.location.origin;
+                }
+              } catch {}
+              return "${APP_PUBLIC_URL}";
+            }
+            function obterJwtSessao() {
+              try {
+                const raw = localStorage.getItem("hunter-auth-token-v1");
+                return raw ? (JSON.parse(raw)?.access_token || "") : "";
+              } catch { return ""; }
+            }
+            async function recarregarPainelQr() {
+              const jwt = obterJwtSessao();
+              if (!jwt) return;
+              const qRes = await fetch(obterBaseApi() + "/api/whatsapp/qrcode", {
+                headers: { Authorization: "Bearer " + jwt },
+              });
+              if (qRes.ok) {
+                const html = await qRes.text();
+                document.open(); document.write(html); document.close();
+              }
+            }
+            async function desconectarLinhaGd() {
+              if (!confirm("Deseja realmente desconectar a linha de WhatsApp do GD Segurança?")) return;
+              const jwt = obterJwtSessao();
+              const res = await fetch(obterBaseApi() + "/api/whatsapp/disconnect", {
+                method: "POST",
+                headers: jwt ? { Authorization: "Bearer " + jwt } : {},
+              });
+              if (res.ok) {
+                await recarregarPainelQr();
+              } else {
+                alert("Falha ao desconectar aparelho. Verifique sua sessão.");
+              }
+            }
+            if (!document.querySelector(".btn-danger")) {
+              setTimeout(recarregarPainelQr, 15000);
+            }
+          </script></body>`,
+        );
+
+      return new Response(sanitizedHtml, {
+        status: res.status,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          ...SECURITY_HEADERS,
+        },
+      });
+    } catch (err: any) {
+      return new Response(JSON.stringify({ sucesso: false, erro: err?.message || err }), {
+        status: 502,
+        headers: { "Content-Type": "application/json", ...SECURITY_HEADERS },
+      });
+    }
   }
 
   // 3b. POST /api/whatsapp/disconnect (Desconectar linha GD para sincronizar novo número)
   if (url.pathname === "/api/whatsapp/disconnect" && request.method === "POST") {
     try {
-      const res = await fetch(`${gatewayUrl}/api/disconnect`, { method: "POST" });
+      const authRes = await autenticarChamadorWhatsappOuJwt(request, env, {
+        permitirTokenInterno: true,
+        rolesPermitidas: ["superadmin", "adm", "admin"],
+        exigirNaoAuditor: true,
+      });
+      if (authRes) return authRes;
+
+      const gdToken = getGdWhatsappToken(env);
+      if (!gdToken) {
+        return new Response(
+          JSON.stringify({
+            sucesso: false,
+            erro: "Token do Gateway WhatsApp não configurado no servidor.",
+          }),
+          { status: 500, headers: { "Content-Type": "application/json", ...SECURITY_HEADERS } },
+        );
+      }
+      const res = await fetch(`${gatewayUrl}/api/disconnect`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${gdToken}`,
+          "X-Hunter-Token": gdToken,
+        },
+      });
       const htmlOrJson = await res.text();
       return new Response(htmlOrJson, {
         status: res.status,
-        headers: { "Content-Type": "text/html; charset=utf-8", ...SECURITY_HEADERS },
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          ...SECURITY_HEADERS,
+        },
       });
     } catch (err: any) {
       return new Response(JSON.stringify({ sucesso: false, erro: err?.message || err }), {
@@ -12372,7 +12655,6 @@ async function handleApiWhatsapp(
     try {
       const authHeader = request.headers.get("Authorization") || "";
       const hunterToken = request.headers.get("X-Hunter-Token") || "";
-      const secret = "hunter-guardiao-whatsapp-secret-key-2026";
       const token = authHeader.replace(/^Bearer\s+/i, "") || hunterToken;
 
       const { supabaseUrl, serviceRoleKey } = getSupabaseServerParams(env);
@@ -12380,8 +12662,8 @@ async function handleApiWhatsapp(
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
-      const gdToken = (env as any)?.GD_WHATSAPP_TOKEN || process.env?.GD_WHATSAPP_TOKEN || "";
-      let autorizado = token === secret || (Boolean(gdToken) && token === gdToken);
+      const gdToken = getGdWhatsappToken(env);
+      let autorizado = Boolean(gdToken) && token === gdToken;
       if (!autorizado && authHeader.startsWith("Bearer ")) {
         const userClient = createClient(supabaseUrl, authHeader.replace(/^Bearer\s+/i, ""), {
           auth: { persistSession: false, autoRefreshToken: false },
@@ -12450,8 +12732,7 @@ async function handleApiWhatsapp(
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              Authorization: `Bearer ${secret}`,
-              "X-Hunter-Token": secret,
+              ...(gdToken ? { Authorization: `Bearer ${gdToken}`, "X-Hunter-Token": gdToken } : {}),
             },
             body: JSON.stringify({ bloqueado, motivo }),
           }).catch(() => null);
@@ -12482,11 +12763,10 @@ async function handleApiWhatsapp(
     try {
       const authHeader = request.headers.get("Authorization") || "";
       const hunterToken = request.headers.get("X-Hunter-Token") || "";
-      const secret = "hunter-guardiao-whatsapp-secret-key-2026";
-      const gdToken = (env as any)?.GD_WHATSAPP_TOKEN || process.env?.GD_WHATSAPP_TOKEN || "";
+      const gdToken = getGdWhatsappToken(env);
       const token = authHeader.replace(/^Bearer\s+/i, "") || hunterToken;
 
-      if (token !== secret && (!gdToken || token !== gdToken)) {
+      if (!gdToken || token !== gdToken) {
         return new Response(JSON.stringify({ sucesso: false, erro: "Não autorizado" }), {
           status: 401,
           headers: { "Content-Type": "application/json", ...SECURITY_HEADERS },
@@ -12546,11 +12826,10 @@ async function handleApiWhatsapp(
     try {
       const authHeader = request.headers.get("Authorization") || "";
       const hunterToken = request.headers.get("X-Hunter-Token") || "";
-      const secret = "hunter-guardiao-whatsapp-secret-key-2026";
-      const gdToken = (env as any)?.GD_WHATSAPP_TOKEN || process.env?.GD_WHATSAPP_TOKEN || "";
+      const gdToken = getGdWhatsappToken(env);
       const token = authHeader.replace(/^Bearer\s+/i, "") || hunterToken;
 
-      if (token !== secret && (!gdToken || token !== gdToken)) {
+      if (!gdToken || token !== gdToken) {
         return new Response(JSON.stringify({ sucesso: false, erro: "Não autorizado" }), {
           status: 401,
           headers: { "Content-Type": "application/json", ...SECURITY_HEADERS },
@@ -12785,92 +13064,12 @@ async function handleApiWhatsapp(
     request.method === "POST"
   ) {
     try {
-      const secretToken = "hunter-guardiao-whatsapp-secret-key-2026";
-      const hunterTokenHeader = (request.headers.get("X-Hunter-Token") || "").trim();
-      const authHeader = (request.headers.get("Authorization") || "").trim();
-      const bearerToken = authHeader.replace(/^Bearer\s+/i, "").trim();
-
-      const { supabaseUrl, supabaseAnonKey, serviceRoleKey } = getSupabaseServerParams(env);
-      const tokenInternoValido = hunterTokenHeader === secretToken || bearerToken === secretToken;
-
-      if (!tokenInternoValido) {
-        if (!bearerToken) {
-          return new Response(
-            JSON.stringify({ sucesso: false, erro: "Autenticação obrigatória para discagem." }),
-            {
-              status: 401,
-              headers: { "Content-Type": "application/json", ...SECURITY_HEADERS },
-            },
-          );
-        }
-
-        const resUser = await fetch(`${supabaseUrl}/auth/v1/user`, {
-          headers: {
-            apikey: supabaseAnonKey || serviceRoleKey,
-            Authorization: `Bearer ${bearerToken}`,
-            Accept: "application/json",
-          },
-        }).catch(() => null);
-
-        if (!resUser || !resUser.ok) {
-          return new Response(
-            JSON.stringify({ sucesso: false, erro: "Sessão inválida ou expirada." }),
-            {
-              status: 401,
-              headers: { "Content-Type": "application/json", ...SECURITY_HEADERS },
-            },
-          );
-        }
-
-        const callerUser = (await resUser.json().catch(() => null)) as { id?: string } | null;
-        const callerId = callerUser?.id;
-        if (!callerId) {
-          return new Response(
-            JSON.stringify({ sucesso: false, erro: "Usuário não identificado." }),
-            {
-              status: 401,
-              headers: { "Content-Type": "application/json", ...SECURITY_HEADERS },
-            },
-          );
-        }
-
-        const resPerfil = await fetch(
-          `${supabaseUrl}/rest/v1/profiles?id=eq.${callerId}&select=role,ativo`,
-          {
-            headers: {
-              apikey: serviceRoleKey,
-              Authorization: `Bearer ${serviceRoleKey}`,
-              Accept: "application/json",
-            },
-          },
-        ).catch(() => null);
-
-        if (resPerfil && resPerfil.ok) {
-          const perfis = (await resPerfil.json().catch(() => [])) as any[];
-          const perfilCaller = perfis?.[0];
-          if (perfilCaller?.ativo === false) {
-            return new Response(
-              JSON.stringify({ sucesso: false, erro: "Perfil inativo para esta operação." }),
-              {
-                status: 403,
-                headers: { "Content-Type": "application/json", ...SECURITY_HEADERS },
-              },
-            );
-          }
-          if (String(perfilCaller?.role || "").toLowerCase() === "superadmin_auditor") {
-            return new Response(
-              JSON.stringify({
-                sucesso: false,
-                erro: "Ação bloqueada: perfil auditor em modo somente leitura.",
-              }),
-              {
-                status: 403,
-                headers: { "Content-Type": "application/json", ...SECURITY_HEADERS },
-              },
-            );
-          }
-        }
-      }
+      const authRes = await autenticarChamadorWhatsappOuJwt(request, env, {
+        permitirTokenInterno: true,
+        exigirNaoAuditor: true,
+        mensagemNaoAutenticado: "Autenticação obrigatória para discagem.",
+      });
+      if (authRes) return authRes;
 
       const body = await request.json();
       const telefone = body?.telefone || body?.numero;
@@ -12884,6 +13083,7 @@ async function handleApiWhatsapp(
         });
       }
 
+      const { supabaseUrl, serviceRoleKey } = getSupabaseServerParams(env);
       const resDiscador = await dispararLigacaoMacroDroid(
         String(telefone),
         String(motivo),
@@ -12913,6 +13113,7 @@ async function handleApiWhatsapp(
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown): Promise<Response> {
+    (globalThis as any).__CLOUDFLARE_ENV__ = env;
     // Reconciliação em segundo plano com throttle de 30 segundos
     const agoraFetch = Date.now();
     if (agoraFetch - ultimoTimestampReconciliacaoAlertas > 30000) {
@@ -13143,6 +13344,7 @@ export default {
   // Executa a cada 5 minutos independentemente de qualquer cliente estar online.
   // ─────────────────────────────────────────────────────────────────────────
   async scheduled(_event: unknown, env: unknown, _ctx: unknown): Promise<void> {
+    (globalThis as any).__CLOUDFLARE_ENV__ = env;
     try {
       const { supabaseUrl, serviceRoleKey } = getSupabaseServerParams(env);
 
@@ -13339,9 +13541,10 @@ async function despacharWhatsappGatewayServer(fone: string, mensagem: string): P
 
   try {
     const gatewayUrl = "https://gps.oficial.tec.br/gd/whatsapp";
-    const token =
-      (typeof process !== "undefined" ? process.env?.GD_WHATSAPP_TOKEN : undefined) ||
-      "hunter-guardiao-whatsapp-secret-key-2026";
+    const token = getGdWhatsappToken(undefined);
+    if (!token) {
+      return false;
+    }
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10000);
@@ -13865,12 +14068,12 @@ async function handleApiAlertasCron(request: Request, env: unknown): Promise<Res
     }
   }
 
-  // Validação de token secreto (configurado como variável no Cloudflare)
-  const cronSecret = envObj.CRON_SECRET || process.env.CRON_SECRET || "hunter-cron-jammer-2026";
+  // Validação de token secreto (configurado como Secret no Cloudflare)
+  const cronSecret = getGdCronSecret(env);
   const authHeader = request.headers.get("Authorization") || "";
   const tokenQuery = url.searchParams.get("token") || "";
 
-  if (authHeader !== `Bearer ${cronSecret}` && tokenQuery !== cronSecret) {
+  if (!cronSecret || (authHeader !== `Bearer ${cronSecret}` && tokenQuery !== cronSecret)) {
     return new Response(JSON.stringify({ erro: "Acesso não autorizado." }), {
       status: 401,
       headers: { "Content-Type": "application/json" },
@@ -13932,13 +14135,12 @@ async function handleApiRelatoriosDiarios(
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/relatorios")) return null;
 
-  const envObj = (env || {}) as Record<string, string | undefined>;
-  const cronSecret = envObj.CRON_SECRET || process.env.CRON_SECRET || "hunter-cron-jammer-2026";
+  const cronSecret = getGdCronSecret(env);
   const authHeader = request.headers.get("Authorization") || "";
   const tokenQuery = url.searchParams.get("token") || "";
 
   // Autorização via CRON_SECRET ou Bearer JWT de SuperADM / Administrador
-  if (authHeader !== `Bearer ${cronSecret}` && tokenQuery !== cronSecret) {
+  if (!cronSecret || (authHeader !== `Bearer ${cronSecret}` && tokenQuery !== cronSecret)) {
     const { supabaseUrl, supabaseAnonKey, serviceRoleKey } = getSupabaseServerParams(env);
     const token = authHeader.replace(/^Bearer\s+/i, "");
     if (!token) {
@@ -14185,6 +14387,12 @@ async function handleApiOcrCnh(request: Request, env: unknown): Promise<Response
   }
 
   try {
+    const authRes = await autenticarChamadorWhatsappOuJwt(request, env, {
+      permitirTokenInterno: false,
+      exigirNaoAuditor: false,
+    });
+    if (authRes) return authRes;
+
     const body = (await request.json()) as { base64?: string; mimeType?: string };
     if (!body?.base64) {
       return new Response(JSON.stringify({ error: "Arquivo base64 não fornecido." }), {
@@ -14330,6 +14538,12 @@ async function handleApiOcrNf(request: Request, env: unknown): Promise<Response 
   }
 
   try {
+    const authRes = await autenticarChamadorWhatsappOuJwt(request, env, {
+      permitirTokenInterno: false,
+      exigirNaoAuditor: false,
+    });
+    if (authRes) return authRes;
+
     const body = (await request.json()) as { base64?: string; mimeType?: string };
     if (!body?.base64) {
       return new Response(JSON.stringify({ error: "Arquivo base64 não fornecido." }), {

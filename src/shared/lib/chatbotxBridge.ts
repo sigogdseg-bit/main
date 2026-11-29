@@ -41,7 +41,7 @@ export function obterUrlChatbotX(): string {
   if (typeof window !== "undefined" && window.location?.origin) {
     return "/api/whatsapp";
   }
-  return "https://gps.oficial.tec.br:8082";
+  return "https://gps.oficial.tec.br/gd/whatsapp";
 }
 
 /**
@@ -293,20 +293,35 @@ export async function enviarMensagemWhatsappOperador(
     ? "/api/whatsapp/send"
     : `${urlBase}/api/v1/messages/send`;
 
-  const fallbackEndpoint = "https://gps.oficial.tec.br:8082/api/v1/messages/send";
+  const fallbackEndpoint = "https://gps.oficial.tec.br/gd/whatsapp/api/v1/messages/send";
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
 
-  const token =
-    parametros.tokenSecreto ||
-    (typeof import.meta !== "undefined" && import.meta.env?.VITE_WHATSAPP_GATEWAY_TOKEN) ||
-    (typeof import.meta !== "undefined" && import.meta.env?.VITE_CHATBOTX_TOKEN) ||
-    "hunter-guardiao-whatsapp-secret-key-2026";
-
-  headers["Authorization"] = `Bearer ${token}`;
-  headers["x-hunter-token"] = token;
+  if (parametros.tokenSecreto) {
+    headers["Authorization"] = `Bearer ${parametros.tokenSecreto}`;
+    headers["x-hunter-token"] = parametros.tokenSecreto;
+  } else if (typeof window !== "undefined") {
+    // No navegador, autentica no proxy interno (/api/whatsapp/send) usando o JWT da sessão do usuário.
+    // Nunca inclui tokens ou segredos de gateway no bundle do cliente.
+    try {
+      const { supabase } = await import("@/integrations/supabase/client");
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (accessToken) {
+        headers["Authorization"] = `Bearer ${accessToken}`;
+      }
+    } catch {
+      /* segue sem token se sessão indisponível; o servidor responderá 401 */
+    }
+  } else if (typeof process !== "undefined") {
+    const serverToken = process.env?.GD_WHATSAPP_TOKEN || process.env?.WHATSAPP_GATEWAY_TOKEN || "";
+    if (serverToken) {
+      headers["Authorization"] = `Bearer ${serverToken}`;
+      headers["x-hunter-token"] = serverToken;
+    }
+  }
 
   try {
     const resposta = await fetch(endpointPrincipal, {
@@ -345,7 +360,7 @@ export async function enviarMensagemWhatsappOperador(
     }
   }
 
-  // Contingência direta ao gateway Fly.io caso o proxy local falhe
+  // Contingência direta ao gateway quando executado fora do navegador (Node / SSR)
   try {
     const respostaFallback = await fetch(fallbackEndpoint, {
       method: "POST",

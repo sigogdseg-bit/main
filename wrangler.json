@@ -24,7 +24,6 @@
     "APP_ENV": "production",
     "APP_PUBLIC_URL": "https://gd.oficial.tec.br",
     "WHATSAPP_GATEWAY_URL": "https://gd-whatsapp-gateway.fly.dev",
-    "GD_WHATSAPP_GATEWAY_URL": "https://gd-whatsapp-gateway.fly.dev",
-    "CRON_SECRET": "hunter-cron-jammer-2026"
+    "GD_WHATSAPP_GATEWAY_URL": "https://gd-whatsapp-gateway.fly.dev"
   }
 }

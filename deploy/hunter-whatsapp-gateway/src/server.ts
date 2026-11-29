@@ -29,10 +29,17 @@ const AUTH_DIR = process.env.WHATSAPP_SESSION_DIR || "/data/session-gd";
 const APP_SYSTEM_NAME = process.env.APP_NAME || "GD Segurança";
 const RETURN_SYSTEM_URL = process.env.RETURN_URL || "https://gd.oficial.tec.br";
 const APP_BASE_PATH = (process.env.BASE_PATH || "").replace(/\/+$/, "");
-const API_TOKEN =
+const API_TOKEN = (
   process.env.GD_WHATSAPP_TOKEN ||
+  process.env.API_TOKEN ||
   process.env.HUNTER_WHATSAPP_TOKEN ||
-  "gd-whatsapp-secret-key-2026";
+  ""
+).trim();
+
+function tokenWhatsappValido(token: unknown): boolean {
+  if (!API_TOKEN || typeof token !== "string") return false;
+  return token.trim() === API_TOKEN;
+}
 
 export function verificarPatchBaileysAtivo(): boolean {
   try {
@@ -534,7 +541,11 @@ async function despacharWebhookAutoMonitoramento(payload: {
   try {
     const webhookUrl =
       process.env.SIGO_WEBHOOK_URL || "https://gd.oficial.tec.br/api/whatsapp/webhook";
-    const token = "hunter-guardiao-whatsapp-secret-key-2026";
+    const token = API_TOKEN;
+    if (!token) {
+      console.warn("[WEBHOOK INBOUND] GD_WHATSAPP_TOKEN ausente no ambiente (fail-closed).");
+      return null;
+    }
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 20000);
     const res = await fetch(webhookUrl, {
@@ -874,10 +885,7 @@ app.get(["/", "/qrcode", "/admin/whatsapp"], async (req: Request, res: Response)
   const tokenBearer = authHeader.startsWith("Bearer ") ? authHeader.substring(7) : null;
   const token = req.headers["x-hunter-token"] || tokenBearer || req.query.token;
 
-  const tokenValido =
-    token === API_TOKEN ||
-    token === "hunter-guardiao-whatsapp-secret-key-2026" ||
-    token === "gd-whatsapp-secret-key-2026";
+  const tokenValido = tokenWhatsappValido(token);
 
   if (!tokenValido) {
     return res.status(404).send(`<!DOCTYPE html>
@@ -1077,10 +1085,7 @@ app.post(
     const tokenBearer = authHeader.startsWith("Bearer ") ? authHeader.substring(7) : null;
     const token = req.headers["x-hunter-token"] || tokenBearer || req.query.token;
 
-    const tokenValido =
-      token === API_TOKEN ||
-      token === "hunter-guardiao-whatsapp-secret-key-2026" ||
-      token === "gd-whatsapp-secret-key-2026";
+    const tokenValido = tokenWhatsappValido(token);
 
     if (!tokenValido) {
       return res.status(401).json({ sucesso: false, erro: "Token de autenticação inválido." });
@@ -1306,10 +1311,7 @@ app.post("/api/lid/sync", async (req: Request, res: Response): Promise<any> => {
   const tokenBearer = authHeader.startsWith("Bearer ") ? authHeader.substring(7) : null;
   const token = req.headers["x-hunter-token"] || tokenBearer || req.query.token;
 
-  const tokenValido =
-    token === API_TOKEN ||
-    token === "hunter-guardiao-whatsapp-secret-key-2026" ||
-    token === "gd-whatsapp-secret-key-2026";
+  const tokenValido = tokenWhatsappValido(token);
 
   if (!tokenValido) {
     return res.status(401).json({ sucesso: false, erro: "Token inválido" });
@@ -1330,10 +1332,7 @@ app.post("/api/disconnect", async (req: Request, res: Response): Promise<any> =>
   const tokenBearer = authHeader.startsWith("Bearer ") ? authHeader.substring(7) : null;
   const token = req.headers["x-hunter-token"] || tokenBearer || req.body?.token || req.query.token;
 
-  const tokenValido =
-    token === API_TOKEN ||
-    token === "hunter-guardiao-whatsapp-secret-key-2026" ||
-    token === "gd-whatsapp-secret-key-2026";
+  const tokenValido = tokenWhatsappValido(token);
 
   if (!tokenValido) {
     return res.status(401).json({
@@ -1386,10 +1385,7 @@ app.post(
     const token =
       req.headers["x-hunter-token"] || tokenBearer || req.body?.token || req.query.token;
 
-    const tokenValido =
-      token === API_TOKEN ||
-      token === "hunter-guardiao-whatsapp-secret-key-2026" ||
-      token === "gd-whatsapp-secret-key-2026";
+    const tokenValido = tokenWhatsappValido(token);
 
     if (!tokenValido) {
       return res.status(401).json({ sucesso: false, erro: "Acesso negado. Token inválido." });
@@ -1443,11 +1439,20 @@ async function verificarDisparoRelatorioDiario() {
       );
       ultimoDiaDisparoBrt = hojeBrt;
 
+      const cronSecret = (process.env.GD_CRON_SECRET || process.env.CRON_SECRET || "").trim();
+      if (!cronSecret) {
+        console.warn("⚠️ [CRON RESIDENTE] GD_CRON_SECRET ausente; disparo abortado (fail-closed).");
+        return;
+      }
       const endpoint =
-        "https://gd.oficial.tec.br/api/relatorios/metricas-diarias/enviar?token=hunter-cron-jammer-2026";
+        process.env.GD_CRON_REPORT_URL ||
+        "https://gd.oficial.tec.br/api/relatorios/metricas-diarias/enviar";
       const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${cronSecret}`,
+        },
         body: JSON.stringify({ origem: "cron_residente_oracle" }),
       });
 

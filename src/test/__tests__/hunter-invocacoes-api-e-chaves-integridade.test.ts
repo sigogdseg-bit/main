@@ -22,22 +22,35 @@ describe("Hunter — Auditoria de Integridade de Invocação de Chaves e Rotas d
     );
   });
 
-  it("Rotas de Relatório Gerencial: GET e POST /api/relatorios/gerencial/config devem responder com segurança", async () => {
+  it("Rotas de Relatório Gerencial: GET e POST /api/relatorios/gerencial/config devem operar em modo fail-closed", async () => {
+    const cronTeste = "unit-test-cron-secret-fail-closed-only";
+
     // 1. Sem autenticação deve retornar 401
     const reqSemAuth = new Request("https://gd.oficial.tec.br/api/relatorios/gerencial/config", {
       method: "GET",
     });
-    const resSemAuth = await serverHandler.fetch(reqSemAuth, {}, {});
+    const resSemAuth = await serverHandler.fetch(reqSemAuth, { GD_CRON_SECRET: cronTeste }, {});
     assert.strictEqual(resSemAuth.status, 401, "Requisição sem token deve retornar 401");
 
-    // 2. Com CRON_SECRET válido deve permitir acesso às rotas
+    // 1b. Sem GD_CRON_SECRET nem CRON_SECRET configurados, até mesmo token vazio deve falhar (fail-closed)
+    const reqSemEnv = new Request("https://gd.oficial.tec.br/api/relatorios/gerencial/config", {
+      method: "GET",
+    });
+    const resSemEnv = await serverHandler.fetch(reqSemEnv, {}, {});
+    assert.strictEqual(
+      resSemEnv.status,
+      401,
+      "Sem secret no ambiente deve falhar em 401 (fail-closed)",
+    );
+
+    // 2. Com GD_CRON_SECRET válido injetado via env deve permitir acesso às rotas
     const reqComCron = new Request("https://gd.oficial.tec.br/api/relatorios/gerencial/config", {
       method: "GET",
       headers: {
-        Authorization: "Bearer hunter-cron-jammer-2026",
+        Authorization: `Bearer ${cronTeste}`,
       },
     });
-    const resComCron = await serverHandler.fetch(reqComCron, {}, {});
+    const resComCron = await serverHandler.fetch(reqComCron, { GD_CRON_SECRET: cronTeste }, {});
     assert.strictEqual(
       resComCron.status,
       200,
@@ -53,12 +66,12 @@ describe("Hunter — Auditoria de Integridade de Invocação de Chaves e Rotas d
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: "Bearer hunter-cron-jammer-2026",
+          Authorization: `Bearer ${cronTeste}`,
         },
         body: JSON.stringify({ manual: true, dryRun: true }),
       },
     );
-    const resDisparo = await serverHandler.fetch(reqDisparo, {}, {});
+    const resDisparo = await serverHandler.fetch(reqDisparo, { GD_CRON_SECRET: cronTeste }, {});
     assert.strictEqual(
       resDisparo.status,
       200,
@@ -121,28 +134,47 @@ describe("Hunter — Auditoria de Integridade de Invocação de Chaves e Rotas d
     assert.strictEqual(res.status, 401);
   });
 
-  it("Rota /api/ocr-cnh deve responder adequadamente sem erro de ausência de chaves de IA", async () => {
+  it("Rota /api/ocr-cnh deve barrar requisição anônima com 401 (fail-closed)", async () => {
     const req = new Request("https://gd.oficial.tec.br/api/ocr-cnh", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     });
     const res = await serverHandler.fetch(req, {}, {});
-    assert.strictEqual(res.status, 400);
-    const json = await res.json();
-    assert.ok(json.error.includes("base64") || json.error.includes("não fornecido"));
+    assert.strictEqual(res.status, 401);
   });
 
-  it("Rota /api/ocr-nf deve responder adequadamente sem erro de ausência de chaves de IA", async () => {
+  it("Rota /api/ocr-nf deve barrar requisição anônima com 401 (fail-closed)", async () => {
     const req = new Request("https://gd.oficial.tec.br/api/ocr-nf", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     });
     const res = await serverHandler.fetch(req, {}, {});
-    assert.strictEqual(res.status, 400);
-    const json = await res.json();
-    assert.ok(json.error.includes("base64") || json.error.includes("não fornecido"));
+    assert.strictEqual(res.status, 401);
+  });
+
+  it("Rotas sensíveis de WhatsApp (/send, /qrcode, /disconnect) devem barrar acesso anônimo com 401 e incluir HSTS", async () => {
+    const reqSend = new Request("https://gd.oficial.tec.br/api/whatsapp/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ recipient: "5524999999999", message: "teste" }),
+    });
+    const resSend = await serverHandler.fetch(reqSend, {}, {});
+    assert.strictEqual(resSend.status, 401);
+    assert.ok(resSend.headers.get("Strict-Transport-Security")?.includes("max-age="));
+
+    const reqQr = new Request("https://gd.oficial.tec.br/api/whatsapp/qrcode", {
+      method: "GET",
+    });
+    const resQr = await serverHandler.fetch(reqQr, {}, {});
+    assert.strictEqual(resQr.status, 401);
+
+    const reqDisc = new Request("https://gd.oficial.tec.br/api/whatsapp/disconnect", {
+      method: "POST",
+    });
+    const resDisc = await serverHandler.fetch(reqDisc, {}, {});
+    assert.strictEqual(resDisc.status, 401);
   });
 
   it("Rota /api/upload-nf deve validar payload sem falha de conexão de chaves", async () => {
