@@ -12515,18 +12515,74 @@ async function handleApiWhatsapp(
             function obterJwtSessao() {
               try {
                 const raw = localStorage.getItem("hunter-auth-token-v1");
-                return raw ? (JSON.parse(raw)?.access_token || "") : "";
+                if (raw) {
+                  const tok = JSON.parse(raw)?.access_token || "";
+                  if (tok) return tok;
+                }
+              } catch {}
+              try {
+                const openerRaw = window.opener && window.opener.localStorage && window.opener.localStorage.getItem("hunter-auth-token-v1");
+                return openerRaw ? (JSON.parse(openerRaw)?.access_token || "") : "";
               } catch { return ""; }
+            }
+            function garantirControlesInicializacao() {
+              const box = document.querySelector(".box");
+              if (!box || document.getElementById("gd-qr-init-controls")) return;
+              const wrap = document.createElement("div");
+              wrap.id = "gd-qr-init-controls";
+              wrap.style.cssText = "margin-top:20px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap;";
+              wrap.innerHTML = '<button type="button" onclick="recarregarPainelQr()" style="background:#334155;color:#f8fafc;border:none;border-radius:8px;padding:10px 16px;font-weight:600;cursor:pointer;">Atualizar agora</button><button type="button" onclick="forcarNovoQrGd()" style="background:#d97706;color:#ffffff;border:none;border-radius:8px;padding:10px 16px;font-weight:600;cursor:pointer;">Forçar Novo QR Code</button><p id="gd-qr-status-msg" style="width:100%;font-size:12px;color:#94a3b8;margin-top:8px;"></p>';
+              box.appendChild(wrap);
+            }
+            function definirMsgStatus(texto) {
+              const el = document.getElementById("gd-qr-status-msg");
+              if (el) el.textContent = texto;
+            }
+            function agendarProximoRefresh() {
+              if (document.querySelector(".btn-danger")) return;
+              const intervalo = document.querySelector(".qr-box") ? 15000 : 3000;
+              setTimeout(recarregarPainelQr, intervalo);
             }
             async function recarregarPainelQr() {
               const jwt = obterJwtSessao();
-              if (!jwt) return;
-              const qRes = await fetch(obterBaseApi() + "/api/whatsapp/qrcode", {
-                headers: { Authorization: "Bearer " + jwt },
-              });
-              if (qRes.ok) {
-                const html = await qRes.text();
-                document.open(); document.write(html); document.close();
+              if (!jwt) {
+                definirMsgStatus("Sessão expirada ou janela isolada. Feche esta aba e clique novamente em Conectar Linha GD.");
+                return;
+              }
+              try {
+                const qRes = await fetch(obterBaseApi() + "/api/whatsapp/qrcode", {
+                  headers: { Authorization: "Bearer " + jwt },
+                });
+                if (qRes.ok) {
+                  const html = await qRes.text();
+                  document.open(); document.write(html); document.close();
+                  return;
+                }
+                definirMsgStatus("Aguardando gateway WhatsApp (HTTP " + qRes.status + "). Nova tentativa automática...");
+              } catch {
+                definirMsgStatus("Falha temporária de rede. Tentando novamente em instantes...");
+              }
+              agendarProximoRefresh();
+            }
+            async function forcarNovoQrGd() {
+              const jwt = obterJwtSessao();
+              if (!jwt) {
+                alert("Sessão expirada. Feche esta aba e clique novamente em Conectar Linha GD.");
+                return;
+              }
+              definirMsgStatus("Reiniciando sessão do gateway para gerar novo QR Code...");
+              try {
+                const res = await fetch(obterBaseApi() + "/api/whatsapp/disconnect", {
+                  method: "POST",
+                  headers: { Authorization: "Bearer " + jwt },
+                });
+                if (res.ok) {
+                  setTimeout(recarregarPainelQr, 2500);
+                } else {
+                  definirMsgStatus("Falha ao reiniciar sessão (HTTP " + res.status + ").");
+                }
+              } catch {
+                definirMsgStatus("Erro de rede ao solicitar novo QR Code.");
               }
             }
             async function desconectarLinhaGd() {
@@ -12542,9 +12598,8 @@ async function handleApiWhatsapp(
                 alert("Falha ao desconectar aparelho. Verifique sua sessão.");
               }
             }
-            if (!document.querySelector(".btn-danger")) {
-              setTimeout(recarregarPainelQr, 15000);
-            }
+            garantirControlesInicializacao();
+            agendarProximoRefresh();
           </script></body>`,
         );
 
