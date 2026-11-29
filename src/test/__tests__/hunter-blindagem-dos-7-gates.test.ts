@@ -4,7 +4,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { verificarSincronizacaoVersao } from "../../../scripts/hunter-gate-check.mjs";
-import { calcularProximaVersao } from "../../../scripts/hunter-release.mjs";
+import { calcularProximaVersao, classificarTipoBump } from "../../../scripts/hunter-release.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -63,5 +63,33 @@ describe("Hunter — Blindagem Física dos 7 Gates e Protocolo de Release (AGENT
     assert.equal(calcularProximaVersao("1.0.0.41", "C"), "1.0.1.0");
     // D = Correções / Refinamentos
     assert.equal(calcularProximaVersao("1.0.0.41", "D"), "1.0.0.42");
+    // Tipo inválido deve falhar explicitamente (fail-closed)
+    assert.throws(() => calcularProximaVersao("1.0.0.41", "X"), /Tipo de bump inválido/);
+  });
+
+  it("6. Classificação Automática A.B.C.D deve respeitar precedência e regras de hardening/módulo", () => {
+    assert.equal(
+      classificarTipoBump({ mensagemAtual: "feat!: breaking change no contrato" }).tipo,
+      "A",
+    );
+    assert.equal(
+      classificarTipoBump({ arquivosAlterados: ["supabase/migrations/20261129_rls.sql"] }).tipo,
+      "B",
+    );
+    assert.equal(
+      classificarTipoBump({ arquivosAlterados: ["scripts/hunter-release.mjs"] }).tipo,
+      "B",
+    );
+    assert.equal(
+      classificarTipoBump({ arquivosAlterados: ["src/routes/nova-tela.tsx"] }).tipo,
+      "C",
+    );
+    assert.equal(
+      classificarTipoBump({
+        arquivosAlterados: ["src/features/veiculos/services/veiculosService.ts"],
+        mensagemAtual: "fix: corrige filtro de placa",
+      }).tipo,
+      "D",
+    );
   });
 });
